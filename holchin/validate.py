@@ -58,6 +58,7 @@ def collect(project: dict):
                 "path": path, "name": n["name"], "actual": actual, "predicted": p["effort_pm"],
                 "ksloc": ksloc, "em": m.em, "sf_exp": m.B - _num_default(s["effort"].get("B"), 1.1),
                 "actual_sched": _num(a.get("actual_schedule_months")), "predicted_sched": p["schedule_months"],
+                "standards": [x["short"] for x in m.standards], "standards_factor": m.tri["standards_factor"][1],
             })
 
     walk(project.get("tree", []), [])
@@ -86,6 +87,34 @@ def accuracy(pairs):
         "pred30": sum(m <= 0.30 for m in mre) / len(mre),
         "bias": math.exp(statistics.fmean(logr)),
     }
+
+
+def standards_breakdown(rows):
+    """Accuracy per standard+level, and a suggested level multiplier from the actuals.
+
+    For each level: bias correction c = geometric mean(actual / predicted). The suggested multiplier
+    is the current one x c / c_none, where c_none is the correction for projects with no standard
+    (so the level multiplier only absorbs what's specific to that level). Single-standard projects only."""
+    if not any(r.get("standards") for r in rows):
+        return {}
+
+    def corr(rs):
+        rs = [r for r in rs if r["predicted"] > 0]
+        return math.exp(statistics.fmean(math.log(r["actual"] / r["predicted"]) for r in rs)) if rs else None
+    c_none = corr([r for r in rows if not r.get("standards")]) or 1.0
+    out = {}
+    labels = sorted({r["standards"][0] for r in rows if len(r.get("standards") or []) == 1})
+    for label in labels:
+        rs = [r for r in rows if r.get("standards") == [label]]
+        c = corr(rs)
+        current = statistics.fmean(r["standards_factor"] for r in rs)
+        out[label] = {"accuracy": accuracy([(r["predicted"], r["actual"]) for r in rs]), "n": len(rs),
+                      "current": current, "suggested": current * c / c_none if c else None}
+    multi = [r for r in rows if len(r.get("standards") or []) > 1]
+    if multi:
+        out["(several standards)"] = {"accuracy": accuracy([(r["predicted"], r["actual"]) for r in multi]),
+                                      "n": len(multi), "current": None, "suggested": None}
+    return out
 
 
 def fit_ab(rows):
@@ -161,6 +190,16 @@ def report(project: dict, depth: int = 2, out=sys.stdout):
             if sab and len(sub) >= 10:
                 w(f"  {('Calibrated on ' + top.split(' - ')[0])[:42]:42}{fmt(accuracy(loo(sub)))}   "
                   f"(A = {sab[0]:.3f}, B = {sab[1]:.3f}; leave-one-out)\n")
+
+    by_level = standards_breakdown(rows)
+    if by_level:
+        w.write("\nBY STANDARD AND LEVEL (calibrate level multipliers in settings.standards)\n"
+                f"{'':44}{'n':>4}  {'MMRE':>7}  {'MdMRE':>7}  {'PRED25':>7}  {'Bias':>6}   current -> suggested\n")
+        for label, info in by_level.items():
+            sugg = f"   ×{info['current']:.2f} -> ×{info['suggested']:.2f}" if info.get("suggested") else ""
+            w.write(f"  {label[:42]:42}{fmt(info['accuracy'])}{sugg}\n")
+        w.write("  Suggested = current multiplier x (this level's bias correction / no-standard bias correction).\n"
+                "  Treat suggestions from fewer than ~5 projects as indicative only.\n")
 
     sched = [(r["predicted_sched"], r["actual_sched"]) for r in rows if r["actual_sched"]]
     if sched:

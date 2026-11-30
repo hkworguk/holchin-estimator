@@ -46,6 +46,102 @@ from . import helpcontent
 
 # --------------------------------------------------------------------------- defaults
 
+def _t(low, likely, high):
+    return {"low": low, "likely": likely, "high": high}
+
+
+def _standards_defaults() -> dict:
+    """Built-in standards. Effort factors are relative to good non-certified practice (= 1.0).
+    DO-178C figures are indicative (AFuzion's published relative costs, read cumulatively); the
+    others are UNCALIBRATED placeholders mapped by analogous severity. Calibrate with your own data."""
+    do178_src = ("Indicative: AFuzion relative-cost figures (E to D +15%, D to C +35%, C to B +10%, "
+                 "B to A +5%, read cumulatively). Calibrate with your own projects.")
+    mapped = "UNCALIBRATED placeholder: mapped by analogous severity to DO-178C. Calibrate with your own projects."
+    lvl_a, lvl_b, lvl_c = _t(1.55, 1.80, 2.30), _t(1.50, 1.70, 2.10), _t(1.35, 1.55, 1.85)
+    lvl_d, none = _t(1.05, 1.15, 1.30), _t(1, 1, 1)
+    out = {
+        "do178c": {
+            "name": "DO-178C", "scope": "Airborne software (RTCA DO-178C / EUROCAE ED-12C)", "source": do178_src,
+            "replaces_drivers": ["reliability"],
+            "levels": {
+                "A": {"label": "A - Catastrophic", "effort": lvl_a},
+                "B": {"label": "B - Hazardous", "effort": lvl_b},
+                "C": {"label": "C - Major", "effort": lvl_c},
+                "D": {"label": "D - Minor", "effort": lvl_d},
+                "E": {"label": "E - No safety effect", "effort": none},
+            },
+            "supplements": {
+                "do331": {"label": "DO-331 Model-based development", "effort": _t(1.0, 1.05, 1.15)},
+                "do332": {"label": "DO-332 Object-oriented technology", "effort": _t(1.0, 1.05, 1.12)},
+                "do333": {"label": "DO-333 Formal methods", "effort": _t(0.95, 1.05, 1.20)},
+            },
+            "overheads": [
+                {"name": "Certification plans (PSAC, SDP, SVP, SCMP, SQAP)", "effort": _t(3, 6, 10)},
+                {"name": "SOI audits 1-4 and certification liaison", "effort": _t(4, 8, 14)},
+                {"name": "SAS, SCI and certification data", "effort": _t(1, 2, 4)},
+                {"name": "Tool qualification (DO-330), per tool", "effort": _t(1, 3, 6)},
+            ],
+        },
+        "ecss_q_st_80c": {
+            "name": "ECSS-Q-ST-80C", "scope": "Space software product assurance (ECSS)", "source": mapped,
+            "replaces_drivers": ["reliability"],
+            "levels": {
+                "A": {"label": "Category A - Catastrophic", "effort": lvl_a},
+                "B": {"label": "Category B - Critical", "effort": lvl_b},
+                "C": {"label": "Category C - Major", "effort": lvl_c},
+                "D": {"label": "Category D - Minor", "effort": lvl_d},
+            },
+            "supplements": {},
+            "overheads": [
+                {"name": "Software product assurance plan and development plan", "effort": _t(3, 5, 9)},
+                {"name": "Review support (SRR, PDR, CDR, QR, AR)", "effort": _t(4, 8, 14)},
+                {"name": "Independent software verification and validation (ISVV) support", "effort": _t(6, 12, 24)},
+            ],
+        },
+        "iec61508": {
+            "name": "IEC 61508", "scope": "Functional safety of E/E/PE systems (generic)", "source": mapped,
+            "replaces_drivers": ["reliability"],
+            "levels": {
+                "SIL4": {"label": "SIL 4", "effort": lvl_a},
+                "SIL3": {"label": "SIL 3", "effort": lvl_b},
+                "SIL2": {"label": "SIL 2", "effort": lvl_c},
+                "SIL1": {"label": "SIL 1", "effort": lvl_d},
+            },
+            "supplements": {},
+            "overheads": [
+                {"name": "Safety plan and safety case", "effort": _t(3, 6, 10)},
+                {"name": "Functional safety assessment", "effort": _t(2, 5, 9)},
+            ],
+        },
+        "iso26262": {
+            "name": "ISO 26262", "scope": "Road vehicles functional safety", "source": mapped,
+            "replaces_drivers": ["reliability"],
+            "levels": {
+                "D": {"label": "ASIL D", "effort": lvl_b},
+                "C": {"label": "ASIL C", "effort": lvl_c},
+                "B": {"label": "ASIL B", "effort": _t(1.20, 1.35, 1.60)},
+                "A": {"label": "ASIL A", "effort": lvl_d},
+                "QM": {"label": "QM - Quality managed", "effort": none},
+            },
+            "supplements": {},
+            "overheads": [
+                {"name": "Safety plan and safety case", "effort": _t(3, 6, 10)},
+                {"name": "Confirmation measures (reviews, audit, assessment)", "effort": _t(2, 5, 9)},
+                {"name": "Software tool confidence / qualification", "effort": _t(1, 3, 6)},
+            ],
+        },
+    }
+    # Stage 2 (placeholders, keyed by the level's most-likely effort factor): a schedule factor (independence
+    # and authority audits add calendar time) and a minimum verification effort per requirement.
+    extra = {1.80: (1.15, 10), 1.70: (1.12, 8), 1.55: (1.08, 6), 1.35: (1.05, 4), 1.15: (1.03, 3), 1: (1.0, 0)}
+    for std in out.values():
+        for lvl in std["levels"].values():
+            sched, hrs = extra[lvl["effort"]["likely"]]
+            lvl.setdefault("schedule", sched)
+            lvl.setdefault("verification_hours_per_requirement", hrs)
+    return out
+
+
 DEFAULT_SETTINGS = {
     "currency": "$",
     "labour_rate_per_hour": 120.0,
@@ -94,6 +190,35 @@ DEFAULT_SETTINGS = {
     "scale_factors": {},
     # The 'spread' button on three-point inputs: low = likely x low, high = likely x high.
     "spread": {"low": 0.8, "high": 1.5},
+    # Safety / certification standards. Each component may list any number of {standard, level,
+    # supplements}. A level's effort factor is three-point (sampled, so higher levels widen the range).
+    # Several standards on one component share most activities, so: combined = largest factor x
+    # product over the others of (1 + standards_overlap x (factor - 1)).
+    "standards_overlap": 0.25,
+    # Activity breakdown (stage 2). 'share' = share of baseline effort (normalised to sum to 1);
+    # 'uplift_weight' = how much of a standard's extra effort lands in the activity (relative).
+    # Placeholders: calibrate from your own effort-by-activity data.
+    "activities": [
+        {"name": "Requirements", "share": 0.10, "uplift_weight": 1.0},
+        {"name": "Design", "share": 0.16, "uplift_weight": 0.7},
+        {"name": "Code & unit test", "share": 0.26, "uplift_weight": 0.15},
+        {"name": "Integration & test", "share": 0.18, "uplift_weight": 1.0},
+        {"name": "Verification & coverage", "share": 0.14, "uplift_weight": 3.0},
+        {"name": "CM & QA", "share": 0.08, "uplift_weight": 2.0},
+        {"name": "Management", "share": 0.08, "uplift_weight": 0.7},
+        {"name": "Certification & liaison", "share": 0.0, "uplift_weight": 0.0},
+    ],
+    "verification_activity": "Verification & coverage",   # receives the per-requirement verification floor
+    "direct_effort_activity": "Certification & liaison",  # default activity for direct-effort items
+    # Certification evidence for existing code: minimum DM / CM / IM (%) when a standard applies. Placeholders.
+    "certification_credit": [
+        {"name": "Certified at this level or higher", "min_dm": 0, "min_cm": 0, "min_im": 0},
+        {"name": "Certified at a lower level", "min_dm": 10, "min_cm": 0, "min_im": 50},
+        {"name": "Developed to a defined process, not certified", "min_dm": 20, "min_cm": 5, "min_im": 75},
+        {"name": "No certification evidence", "min_dm": 30, "min_cm": 10, "min_im": 100},
+        {"name": "COTS / third-party (no lifecycle data)", "min_dm": 0, "min_cm": 0, "min_im": 100},
+    ],
+    "standards": _standards_defaults(),
     # Each multiplier becomes a dropdown in the "Effort adjustment" section.
     "multipliers": {
         "complexity": {"label": "Product complexity", "default": "Nominal",
@@ -122,6 +247,7 @@ SIZE_BASES = {
     "use_cases": "Use cases",
     "max": "Max of available bases",
     "average": "Average of available bases",
+    "effort": "Direct effort (PM)",
 }
 
 # Parameter registry. Types:
@@ -133,7 +259,8 @@ SIZE_BASES = {
 # tooltip (``tip``) live in help_content.yaml under ``parameters.<key>`` - the single source for
 # all help text - and parameter_schema() attaches them.
 # ``requires: <key>`` makes a parameter conditional: it is hidden and disabled in the UI
-# and treated as zero by the model unless attribute <key> is > 0. Stored values are kept.
+# and treated as zero by the model unless attribute <key> is > 0 - or, with ``requires_value``,
+# unless attribute <key> equals that value. Stored values are kept.
 BASE_PARAMETERS = [
     # -- General
     {"key": "description", "label": "Description", "type": "textarea", "section": "General", "default": ""},
@@ -144,6 +271,16 @@ BASE_PARAMETERS = [
      "options_from": "maturity", "default": "SRR"},
     {"key": "size_basis", "label": "Sizing basis", "type": "select", "section": "General",
      "options": list(SIZE_BASES), "option_labels": SIZE_BASES, "default": "sloc"},
+
+    # -- Safety & certification (list of {standard, level, supplements}; see settings.standards)
+    {"key": "standards", "label": "Standards and levels", "type": "standards", "section": "Safety & certification",
+     "default": []},
+
+    # -- Direct effort (only for the 'effort' sizing basis, e.g. certification overhead items)
+    {"key": "direct_effort_pm", "requires": "size_basis", "requires_value": "effort", "label": "Effort",
+     "type": "tri", "section": "Direct effort", "unit": "PM", "default": {"low": 0, "likely": 0, "high": 0}},
+    {"key": "effort_activity", "requires": "size_basis", "requires_value": "effort", "label": "Activity",
+     "type": "select", "section": "Direct effort", "options_from": "activities", "default": "Certification & liaison"},
 
     # -- Existing baseline
     {"key": "existing_sloc", "label": "Existing SLOC", "type": "int", "section": "Existing baseline",
@@ -164,6 +301,9 @@ BASE_PARAMETERS = [
      "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
     {"key": "percent_integration", "requires": "existing_sloc", "label": "Integration & test (IM)", "type": "tri_percent",
      "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
+    {"key": "existing_certification", "requires": "existing_sloc", "label": "Certification evidence for existing code",
+     "type": "select", "section": "Modification of existing", "options_from": "certification_credit",
+     "default": "Certified at this level or higher"},
 
     # -- New development
     {"key": "new_sloc", "label": "New SLOC", "type": "tri", "section": "New development",
@@ -193,7 +333,7 @@ def merged_settings(settings: dict | None) -> dict:
 
     def deep(dst, src):
         for k, v in (src or {}).items():
-            if isinstance(v, dict) and isinstance(dst.get(k), dict) and k not in ("multipliers", "scale_factors"):
+            if isinstance(v, dict) and isinstance(dst.get(k), dict) and k not in ("multipliers", "scale_factors", "standards"):
                 deep(dst[k], v)
             else:
                 dst[k] = copy.deepcopy(v)
@@ -245,13 +385,16 @@ def parameter_schema(settings: dict) -> list[dict]:
     return params[:idx] + mults + params[idx:]
 
 
-_REQUIRES = {p["key"]: p["requires"] for p in BASE_PARAMETERS if p.get("requires")}
+_REQUIRES = {p["key"]: (p["requires"], p.get("requires_value")) for p in BASE_PARAMETERS if p.get("requires")}
 
 
 def parameter_active(key: str, attrs: dict) -> bool:
-    """False when ``key`` depends on another attribute (``requires``) that is not > 0."""
-    dep = _REQUIRES.get(key)
-    return dep is None or _num(attrs.get(dep)) > 0
+    """False when ``key`` depends on another attribute (``requires``) that is not > 0
+    (or, with ``requires_value``, that doesn't equal the required value)."""
+    if key not in _REQUIRES:
+        return True
+    dep, want = _REQUIRES[key]
+    return attrs.get(dep) == want if want is not None else _num(attrs.get(dep)) > 0
 
 
 def default_attributes(settings: dict) -> dict:
@@ -389,12 +532,112 @@ def percentile(sorted_vals, p):
 
 # --------------------------------------------------------------------------- component model
 
+def activity_profile(settings: dict):
+    """[(name, normalised share, uplift weight)] for the activity breakdown."""
+    acts = [a for a in settings.get("activities") or [] if isinstance(a, dict) and a.get("name")]
+    if not acts:
+        acts = [{"name": "Development", "share": 1, "uplift_weight": 1}]
+    total = sum(max(0.0, _num(a.get("share"))) for a in acts) or 1.0
+    return [(a["name"], max(0.0, _num(a.get("share"))) / total, max(0.0, _num(a.get("uplift_weight"), 1.0)))
+            for a in acts]
+
+
+def standards_detail(entries, settings: dict) -> dict:
+    """Stage 2 detail for a component's standards (see standards_factor for the total factor).
+
+    'profile': activity -> relative weight of the extra effort that lands there (from explicit level
+    'activities' uplifts where given, else the settings' uplift weights), averaged over the standards by
+    their uplift. 'schedule': largest schedule factor. 'ver_hours': largest verification hours/requirement."""
+    profile = activity_profile(settings)
+    shares = {n: sh for n, sh, _ in profile}
+    default_d = {n: w for n, _, w in profile}
+    registry = settings.get("standards") or {}
+    acc, total_extra, sched, ver_hours = {n: 0.0 for n in shares}, 0.0, 1.0, 0.0
+    for e in entries if isinstance(entries, list) else []:
+        std = registry.get((e or {}).get("standard")) or {}
+        lvl = (std.get("levels") or {}).get(str((e or {}).get("level")))
+        if not lvl:
+            continue
+        sched = max(sched, _num(lvl.get("schedule"), 1.0))
+        ver_hours = max(ver_hours, _num(lvl.get("verification_hours_per_requirement"), 0.0))
+        explicit = lvl.get("activities") if isinstance(lvl.get("activities"), dict) else None
+        d = {n: max(0.0, _num(explicit.get(n), 1.0) - 1) for n in shares} if explicit else dict(default_d)
+        norm = sum(shares[n] * d[n] for n in shares)
+        extra = _level_likely(lvl, shares) - 1
+        if norm > 0 and extra > 0:
+            for n in shares:
+                acc[n] += extra * d[n] / norm
+            total_extra += extra
+    prof = {n: acc[n] / total_extra for n in shares} if total_extra > 0 else default_d
+    return {"profile": prof, "schedule": sched, "ver_hours": ver_hours}
+
+
+def _level_likely(lvl: dict, shares: dict) -> float:
+    """A level's most-likely factor: the weighted sum of explicit activity uplifts, else effort.likely."""
+    explicit = lvl.get("activities") if isinstance(lvl.get("activities"), dict) else None
+    if explicit:
+        return sum(sh * _num(explicit.get(n), 1.0) for n, sh in shares.items())
+    return tri_values(lvl.get("effort", 1))[1]
+
+
+def standards_factor(entries, settings: dict):
+    """Combine a component's standards into one three-point effort factor.
+
+    Returns (applied, (low, likely, high), replaced_drivers, warnings). Each entry's factor is its
+    level's effort x its supplements' efforts (point by point). Several standards share most of their
+    activities, so the largest factor counts in full and each other one adds only
+    ``standards_overlap`` of its uplift."""
+    registry = settings.get("standards") or {}
+    overlap = max(0.0, min(1.0, _num(settings.get("standards_overlap"), 0.25)))
+    applied, factors, replaced, warnings = [], [], {}, []
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict):
+            continue
+        std = registry.get(e.get("standard"))
+        if not std:
+            warnings.append(f"Unknown standard '{e.get('standard')}' is ignored.")
+            continue
+        lvl = (std.get("levels") or {}).get(str(e.get("level")))
+        if not lvl:
+            warnings.append(f"{std.get('name', e.get('standard'))}: unknown level '{e.get('level')}' is ignored.")
+            continue
+        f = list(tri_values(lvl.get("effort", 1)))
+        if isinstance(lvl.get("activities"), dict):  # explicit per-activity uplifts define the factor
+            likely = _level_likely(lvl, {n: sh for n, sh, _ in activity_profile(settings)})
+            f = [likely * (x / f[1] if f[1] else 1) for x in f]
+        sups = []
+        for sk in e.get("supplements") or []:
+            sup = (std.get("supplements") or {}).get(sk)
+            if sup:
+                sf = tri_values(sup.get("effort", 1))
+                f = [a * b for a, b in zip(f, sf)]
+                sups.append(sup.get("label", sk))
+        name = std.get("name", e.get("standard"))
+        short = f"{name} {e.get('level')}"
+        for d in std.get("replaces_drivers") or []:
+            replaced.setdefault(d, short)
+        applied.append({"standard": e.get("standard"), "name": name, "level": e.get("level"),
+                        "label": lvl.get("label", e.get("level")), "short": short, "supplements": sups,
+                        "factor": tuple(f)})
+        factors.append(f)
+    if not factors:
+        return applied, (1.0, 1.0, 1.0), replaced, warnings
+    combined = []
+    for i in range(3):
+        vals = sorted((f[i] for f in factors), reverse=True)
+        c = vals[0]
+        for other in vals[1:]:
+            c *= 1 + overlap * (other - 1)
+        combined.append(c)
+    return applied, tuple(sorted(combined)), replaced, warnings
+
+
 class ComponentModel:
     """Evaluates one component for a given choice of input values."""
 
     TRI_KEYS = ["new_sloc", "new_requirements", "new_use_cases", "percent_design_modified",
                 "percent_code_modified", "percent_integration", "percent_requirements_modified",
-                "percent_use_cases_modified"]
+                "percent_use_cases_modified", "direct_effort_pm"]
 
     def __init__(self, attrs: dict, settings: dict):
         self.s = settings
@@ -407,17 +650,41 @@ class ComponentModel:
         self.maturity = mat.get("name")
         self.tri["growth_new"] = tri_values(mat.get("growth_new", 0))
         self.tri["growth_reused"] = tri_values(mat.get("growth_reused", 0))
+        self.standards, self.tri["standards_factor"], replaced, self.standard_warnings = \
+            standards_factor(attrs.get("standards"), settings)
+        detail = standards_detail(attrs.get("standards") if self.standards else [], settings)
+        self.profile = activity_profile(settings)
+        self.extra_profile = detail["profile"]
+        self.schedule_factor = detail["schedule"]
+        self.ver_hours = detail["ver_hours"]
+        self.ver_activity = settings.get("verification_activity") or "Verification & coverage"
+        self.direct_activity = attrs.get("effort_activity") or settings.get("direct_effort_activity") \
+            or "Certification & liaison"
+        # certification evidence for existing code sets minimum DM/CM/IM - only when a standard applies
+        self.credit = None
+        if self.standards and parameter_active("existing_certification", attrs):
+            self.credit = next((c for c in settings.get("certification_credit") or []
+                                if c.get("name") == attrs.get("existing_certification")), None)
 
         lang = next((l for l in settings.get("languages", []) if l.get("name") == attrs.get("language")), None)
         self.lang_factor = _num(lang.get("effort_factor"), 1.0) if lang else 1.0
         em = self.lang_factor * _num(attrs.get("extra_effort_factor"), 1.0)
         self.multipliers = {"language": self.lang_factor}
+        self.replaced_drivers = {}
         for key, m in settings.get("multipliers", {}).items():
+            label = m.get("label", key)
+            if key in replaced:  # a safety standard covers this driver: don't count it twice
+                self.replaced_drivers[key] = replaced[key]
+                self.multipliers[f"{label} (set by {replaced[key]})"] = 1.0
+                continue
             choice = attrs.get(f"mult_{key}", m.get("default"))
             f = _num(m.get("options", {}).get(choice), 1.0)
-            self.multipliers[m.get("label", key)] = f
+            self.multipliers[label] = f
             em *= f
         self.em = em
+        if self.standards:
+            self.multipliers["Standards: " + ", ".join(x["short"] for x in self.standards)] = \
+                self.tri["standards_factor"][1]
         self.existing_sloc = max(0.0, _num(attrs.get("existing_sloc")))
         self.existing_req = max(0.0, _num(attrs.get("existing_requirements")))
         self.existing_uc = max(0.0, _num(attrs.get("existing_use_cases")))
@@ -443,6 +710,10 @@ class ComponentModel:
         """v maps TRI_KEYS (+ growth) to scalar values."""
         dm, cm, im = (max(0.0, min(100.0, v[k])) / 100.0 for k in
                       ("percent_design_modified", "percent_code_modified", "percent_integration"))
+        if self.credit:  # e.g. code certified at a lower level still needs re-verification
+            dm = max(dm, _num(self.credit.get("min_dm")) / 100.0)
+            cm = max(cm, _num(self.credit.get("min_cm")) / 100.0)
+            im = max(im, _num(self.credit.get("min_im")) / 100.0)
         aaf = self.w[0] * dm + self.w[1] * cm + self.w[2] * im
         bases = {}
         new_s, adapt_s = max(0.0, v["new_sloc"]), self.existing_sloc * aaf
@@ -469,12 +740,23 @@ class ComponentModel:
         else:
             new = adapted = 0.0
 
+        if self.basis == "effort":  # direct effort: no size, growth, multipliers or standards
+            pm = max(0.0, v["direct_effort_pm"])
+            acts = {self.direct_activity: pm}
+            return {"esloc": 0.0, "new_esloc": 0.0, "adapted_esloc": 0.0, "growth_esloc": 0.0, "aaf": aaf,
+                    "effort_pm": pm, "effort_hours": pm * self.hours, "cost": pm * self.hours * self.rate,
+                    "schedule_months": schedule_months(pm, self.C, self.D), "bases": {},
+                    "activities": acts, "activities_base": dict(acts), "verification_floor_pm": 0.0}
+
         g_new = new * max(0.0, v["growth_new"]) / 100.0
         g_ad = adapted * max(0.0, v["growth_reused"]) / 100.0
         esloc = new + adapted + g_new + g_ad
         ksloc = esloc / 1000.0
-        pm = self.A * (ksloc ** self.B) * self.em if ksloc > 0 else 0.0
+        base = self.A * (ksloc ** self.B) * self.em if ksloc > 0 else 0.0
+        acts, acts_base, floor_pm = self._activities(base, max(0.0, v["standards_factor"]), v)
+        pm = sum(acts.values())
         return {
+            "activities": acts, "activities_base": acts_base, "verification_floor_pm": floor_pm,
             "esloc": esloc,
             "new_esloc": new,
             "adapted_esloc": adapted,
@@ -483,9 +765,28 @@ class ComponentModel:
             "effort_pm": pm,
             "effort_hours": pm * self.hours,
             "cost": pm * self.hours * self.rate,
-            "schedule_months": schedule_months(pm, self.C, self.D),
+            "schedule_months": schedule_months(pm, self.C, self.D) * self.schedule_factor,
             "bases": {k: p[0] + p[1] for k, p in bases.items()},
         }
+
+    def _activities(self, base: float, factor: float, v: dict):
+        """Split effort across activities. Without standards each activity gets its share of the base effort.
+        A standard's extra effort (factor - 1) is distributed by the extra-effort profile, so the total is
+        still base x factor. A per-requirement verification floor can then raise the verification activity."""
+        acts_base = {n: base * sh for n, sh, _ in self.profile}
+        norm = sum(sh * self.extra_profile.get(n, 0.0) for n, sh, _ in self.profile)
+        acts = {}
+        for n, sh, _ in self.profile:
+            u = 1 + (factor - 1) * self.extra_profile.get(n, 0.0) / norm if norm > 0 else factor
+            acts[n] = base * sh * u
+        floor_pm = 0.0
+        if self.ver_hours > 0:
+            reqs = max(0.0, v["new_requirements"]) + \
+                self.existing_req * max(0.0, v["percent_requirements_modified"]) / 100.0
+            floor_pm = reqs * self.ver_hours / self.hours if self.hours else 0.0
+            if floor_pm > acts.get(self.ver_activity, 0.0):
+                acts[self.ver_activity] = floor_pm
+        return acts, acts_base, floor_pm
 
     def point(self, which: str) -> dict:
         if which == "pert":
@@ -606,8 +907,12 @@ def estimate(project: dict) -> dict:
             points = {w: model.point(w) for w in ("low", "likely", "pert", "high")}
             samples = simulate_component(node["id"], attrs, settings, common)
             warnings = []
-            if points["likely"]["esloc"] == 0:
+            if model.basis == "effort":
+                if points["likely"]["effort_pm"] == 0:
+                    warnings.append("No effort entered for this direct-effort item.")
+            elif points["likely"]["esloc"] == 0:
                 warnings.append("No size entered for the selected sizing basis.")
+            warnings.extend(model.standard_warnings)
             if model.basis not in points["likely"]["bases"] and points["likely"]["bases"] \
                     and model.basis in ("sloc", "requirements", "use_cases"):
                 warnings.append(f"Sizing basis '{model.basis}' has no data, but other bases do.")
@@ -616,6 +921,16 @@ def estimate(project: dict) -> dict:
             finish(node, samples, points, {
                 "multipliers": model.multipliers, "em": model.em, "maturity": model.maturity,
                 "exponent": model.B, "scale_factors": model.scale_factors,
+                "standards": [dict(x, factor=list(x["factor"])) for x in model.standards],
+                "standards_factor": list(model.tri["standards_factor"]),
+                "replaced_drivers": model.replaced_drivers, "size_basis": model.basis,
+                "activities": points["likely"]["activities"], "activities_base": points["likely"]["activities_base"],
+                "schedule_factor": model.schedule_factor if model.basis != "effort" else 1.0,
+                "verification_floor": {"hours_per_requirement": model.ver_hours,
+                                       "pm": points["likely"]["verification_floor_pm"],
+                                       "binding": model.ver_hours > 0 and points["likely"]["verification_floor_pm"] >=
+                                       points["likely"]["activities"].get(model.ver_activity, 0) > 0},
+                "certification_credit": model.credit,
                 "components": 1, "warnings": warnings, "actuals": _actuals(attrs, points["likely"]["effort_pm"]),
                 "breakdown": {k: points["likely"][k] for k in ("new_esloc", "adapted_esloc", "growth_esloc")},
             })
@@ -648,12 +963,20 @@ def estimate(project: dict) -> dict:
                              "p90": r["mc"]["effort_pm"]["stats"]["p90"],
                              "mean": r["mc"]["effort_pm"]["stats"]["mean"],
                              "likely": r["points"]["likely"]["effort_pm"]})
-        tot["schedule_months"] = [schedule_months(x, C, D) for x in tot["effort_pm"]]
+        # a group's schedule comes from its total effort, stretched by its most stringent child's schedule factor
+        sfac = max([results[ch["id"]].get("schedule_factor", 1.0) for ch in node.get("children", [])] or [1.0])
+        tot["schedule_months"] = [schedule_months(x, C, D) * sfac for x in tot["effort_pm"]]
         for w, p in pts.items():
             p["effort_hours"] = p["effort_pm"] * hours
             p["cost"] = p["effort_hours"] * rate
-            p["schedule_months"] = schedule_months(p["effort_pm"], C, D)
+            p["schedule_months"] = schedule_months(p["effort_pm"], C, D) * sfac
+        acts, acts_base = {}, {}
+        for ch in node.get("children", []):
+            for k, d in (("activities", acts), ("activities_base", acts_base)):
+                for name, val in (results[ch["id"]].get(k) or {}).items():
+                    d[name] = d.get(name, 0.0) + val
         finish(node, tot, pts, {"components": count, "children": children, "warnings": [], "actuals": actuals,
+                                "activities": acts, "activities_base": acts_base, "schedule_factor": sfac,
                                 "breakdown": {k: pts["likely"][k] for k in
                                               ("new_esloc", "adapted_esloc", "growth_esloc")}})
         return tot, pts, count

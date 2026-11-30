@@ -91,6 +91,48 @@ percentiles. Results are reproducible because the random seed is fixed.
 > reasonable starting points, not organisational data. Edit them in **Settings**. They
 > are saved in the project YAML so each estimate keeps its own calibration.
 
+## Safety & certification standards
+
+Each component can list any number of standards, each with a level, in the **Safety &
+certification** section of its form, e.g. DO-178C Level B. **DO-178C** (DAL A–E),
+**ECSS-Q-ST-80C** (categories A–D), **IEC 61508** (SIL 1–4) and **ISO 26262** (QM, ASIL A–D)
+are built in, as data under `settings.standards`. To add another standard, such as DO-254 or
+DEF STAN 00-055, add an entry in the project YAML. No code change is needed.
+
+- **Effort:** each level applies a three-point effort multiplier, which is sampled, so higher
+  levels also widen the range. DO-178C defaults are indicative (AFuzion's published relative
+  costs, read cumulatively: D ×1.15, C ×1.55, B ×1.70, A ×1.80). The other standards are
+  **uncalibrated placeholders** mapped by analogous severity.
+- **No double counting:** a standard replaces the generic *Required reliability* driver.
+  Several standards on one component combine as `largest × Π(1 + overlap × (other − 1))`;
+  `standards_overlap` defaults to 0.25.
+- **Supplements:** DO-178C's DO-331, DO-332 and DO-333 are check-boxes, each with its own
+  uplift.
+- **Certification overheads:** right-click a group → **Add certification items** creates
+  direct-effort items (plans, SOI audits, SAS/SCI, tool qualification…) from the standard's
+  template. They use the new **Direct effort (PM)** sizing basis.
+- **Calibration:** `python3 -m holchin.validate` reports accuracy per standard and level, and a
+  suggested multiplier for each level, from components that record `actual_effort_pm`.
+
+**Where the effort goes (activities).** Effort is split across lifecycle activities
+(`settings.activities`, edited in Settings → Activities): requirements, design, code, integration
+& test, verification, CM & QA, management, and certification. A standard's extra effort is
+spread across them by each activity's *uplift weight*, so it lands mostly in verification and
+assurance. The total still equals the level's multiplier. A level can instead give explicit
+per-activity uplifts (`levels.<L>.activities`), whose share-weighted sum then defines its
+multiplier. The **Effort by activity** chart compares each activity with and without standards,
+for components and groups.
+
+- **Verification floor:** each level sets verification hours per requirement. For components
+  with a standard, verification is at least (new + modified existing requirements) × hours ÷
+  hours per PM.
+- **Schedule factor per level:** a group uses its most stringent child's factor.
+- **Certification credit for existing code:** *Certification evidence for existing code*
+  sets minimum DM / CM / IM when a standard applies (`settings.certification_credit`).
+
+All stage 2 defaults (shares, weights, hours, schedule factors, credit minimums) are
+placeholders to calibrate from your own data.
+
 ## Validating against actuals
 
 [examples/model_validation_baseline.yaml](examples/model_validation_baseline.yaml) contains

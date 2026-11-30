@@ -4,7 +4,7 @@
 <header class="topbar"><input id="projectName"><div class="toolbar"><button data-act="save">s</button><button data-act="undo">u</button><button data-act="redo">r</button></div><div id="status"></div><input type="file" id="fileInput" hidden></header>
 <div class="layout"><aside class="sidebar" id="sidebar"><input id="treeFilter"><div id="tree" class="tree" tabindex="0"></div></aside><div class="resizer" id="resizer"></div><main id="main" class="main"></main></div>
 <div id="tooltip" class="tooltip"></div><div id="menu" class="menu"></div><div id="modal" class="modal-backdrop" hidden><div class="modal"></div></div><div id="toast" class="toast"></div>
-<pre id="out" style="position:fixed;inset:0;background:#fff;color:#000;z-index:999;margin:0;padding:20px;font:14px monospace;white-space:pre-wrap"></pre>
+<pre id="out" tabindex="0" style="position:fixed;inset:0;overflow:auto;overscroll-behavior:contain;background:#fff;color:#000;z-index:999;margin:0;padding:20px;font:14px monospace;white-space:pre-wrap"></pre>
 <script>
 const LOG = [];
 window.onerror = (m, s, l) => LOG.push('ERROR ' + m + ' @' + l);
@@ -87,6 +87,37 @@ async function settle() { await wait(50); for (let i = 0; i < 100 && (S.busy || 
       ok(+origSloc <= 0 || !modSec().hidden, 'restoring existing SLOC shows modification again');
       ok(document.querySelector('.field[data-key="existing_sloc"] .req') &&
         document.querySelector('.field[data-key="existing_requirements"] .opt'), 'required / optional label marks');
+      // safety & certification standards, driven through the editor widget
+      const stdField = () => document.querySelector('.field[data-key="standards"]');
+      // start from a known state whatever the sample file contains: no standards, nominal reliability
+      mutate(() => { planner.attributes.standards = []; planner.attributes.mult_reliability = 'Nominal'; }, { main: true });
+      await settle();
+      const effortBefore = S.results[planner.id].points.likely.effort_pm;
+      stdField().querySelector('[data-std-add]').click(); await wait(50);
+      let row = stdField().querySelector('.std-row');
+      row.querySelector('[data-std]').value = 'do178c'; row.querySelector('[data-std]').dispatchEvent(new Event('change')); await wait(50);
+      row = stdField().querySelector('.std-row');
+      row.querySelector('[data-lvl]').value = 'B'; row.querySelector('[data-lvl]').dispatchEvent(new Event('change'));
+      await settle();
+      const fB = S.settings.standards.do178c.levels.B.effort.likely;
+      ok(JSON.stringify(planner.attributes.standards.map((e) => [e.standard, e.level])) === '[["do178c","B"]]', 'add DO-178C Level B via the editor');
+      ok(Math.abs(S.results[planner.id].points.likely.effort_pm / effortBefore - fB) < 1e-6,
+        `DO-178C B multiplies effort by ×${fB}`);
+      const relSel = document.querySelector('.field[data-key="mult_reliability"] select');
+      ok(relSel.disabled && document.querySelector('.field[data-key="mult_reliability"] .replaced-note'), 'reliability driver replaced by the standard');
+      ok(document.querySelector(`.row[data-id="${planner.id}"] .lvl-tag`)?.textContent === 'B', 'tree row shows the level');
+      stdField().querySelector('[data-std-add]').click(); await wait(50);
+      row = stdField().querySelectorAll('.std-row')[1];
+      row.querySelector('[data-std]').value = 'iec61508'; row.querySelector('[data-std]').dispatchEvent(new Event('change')); await wait(50);
+      row = stdField().querySelectorAll('.std-row')[1];
+      row.querySelector('[data-lvl]').value = 'SIL2'; row.querySelector('[data-lvl]').dispatchEvent(new Event('change'));
+      await settle();
+      const fS = S.settings.standards.iec61508.levels.SIL2.effort.likely, ov = S.settings.standards_overlap;
+      ok(Math.abs(S.results[planner.id].standards_factor[1] - fB * (1 + ov * (fS - 1))) < 1e-9, 'two standards combine with the overlap rule');
+      while (stdField().querySelector('[data-std-del]')) { stdField().querySelector('[data-std-del]').click(); await wait(30); }
+      await settle();
+      ok(planner.attributes.standards.length === 0 && Math.abs(S.results[planner.id].points.likely.effort_pm - effortBefore) < 1e-6 &&
+        !document.querySelector('.field[data-key="mult_reliability"] select').disabled, 'removing standards restores the estimate');
       // help: info icons and tooltips
       ok(['maturity', 'size_basis', 'existing_sloc', 'percent_design_modified', 'new_sloc', 'mult_complexity']
         .every((k) => document.querySelector(`.field[data-key="${k}"] .info`)), 'info icons on tricky fields');
@@ -206,6 +237,51 @@ async function settle() { await wait(50); for (let i = 0; i < 100 && (S.busy || 
       setAllExpanded(false);
       ok(document.querySelectorAll('#tree .row').length === 1 + S.project.tree.length, 'collapse all');
       setAllExpanded(true);
+      // certification overhead items from a standard's template
+      const fwNow = getNode(fw.id); // undo/redo earlier replaced the project objects
+      select(fwNow.id); showNodeMenu(100, 100);
+      ok(!!document.querySelector('#menu [data-m="cert"][data-std="do178c"]'), 'context menu offers certification items');
+      hideMenu();
+      addCertificationItems(fwNow, 'do178c');
+      await settle();
+      const certGroup = fwNow.children[fwNow.children.length - 1];
+      const certKids = certGroup.children;
+      ok(certGroup.name.includes('DO-178C') && certKids.length === S.settings.standards.do178c.overheads.length &&
+        certKids.every((c) => c.attributes.size_basis === 'effort'), 'certification group created with direct-effort items');
+      const sumMeans = certKids.reduce((a, c) => a + S.results[c.id].mc.effort_pm.stats.mean, 0);
+      ok(Math.abs(S.results[certGroup.id].mc.effort_pm.stats.mean - sumMeans) < 1e-6 &&
+        Math.abs(S.results[certKids[0].id].points.likely.effort_pm - S.settings.standards.do178c.overheads[0].effort.likely) < 1e-9,
+        'direct-effort items roll up');
+      select(certKids[0].id); await wait(50);
+      ok(!document.querySelector('.field[data-key="direct_effort_pm"]').hidden &&
+        document.querySelector('details.section[data-sec="Existing baseline"]') !== null, 'direct effort field shown for effort basis');
+      ok(certKids.every((c) => c.attributes.effort_activity === S.settings.direct_effort_activity) &&
+        Math.abs((S.results[certGroup.id].activities[S.settings.direct_effort_activity] || 0) -
+          certKids.reduce((a, c) => a + S.results[c.id].points.likely.effort_pm, 0)) < 1e-6, 'certification items reported under their activity');
+      // stage 2: activity breakdown chart on a component with a standard
+      const pl = getNode(planner.id);
+      mutate(() => { pl.attributes.standards = [{ standard: 'do178c', level: 'A', supplements: [] }]; });
+      select(pl.id); await settle();
+      const rA = S.results[pl.id];
+      const actSum = Object.values(rA.activities).reduce((a, b) => a + b, 0);
+      ok(Math.abs(actSum - rA.points.likely.effort_pm) < 1e-6, 'activities sum to the most-likely effort');
+      const actChart = document.querySelector('.chart[data-chart="activities"] svg');
+      ok(!!actChart && document.querySelectorAll('.chart[data-chart="activities"] svg path').length >= 2 * Object.keys(rA.activities).filter((k) => rA.activities[k] > 0).length,
+        'activity chart compares with / without standards');
+      ok(/schedule ×1\.\d+/.test(document.getElementById('kindInfo').textContent), 'header shows the schedule factor');
+      // Settings > Activities tab: rename an activity and check components follow
+      settingsDialog(); await wait(100);
+      const sm = document.querySelector('.modal');
+      sm.querySelector('[data-tab="activities"]').click(); await wait(50);
+      ok(sm.querySelectorAll('tr[data-i] input[data-f="share"]').length === S.settings.activities.length, 'activities tab lists every activity');
+      const certInput = [...sm.querySelectorAll('tr[data-i] input[data-f="name"]')].find((i) => i.value === S.settings.direct_effort_activity);
+      certInput.value = 'Certification'; certInput.dispatchEvent(new Event('input'));
+      sm.querySelector('[data-tab="standards"]').click(); await wait(50);
+      ok(sm.textContent.includes('Verification h / req') && sm.textContent.includes('No certification evidence'), 'standards tab shows stage-2 data');
+      sm.querySelector('#applySettings').click(); await wait(400); await settle();
+      ok(S.settings.direct_effort_activity === 'Certification' &&
+        getNode(certKids[0].id).attributes.effort_activity === 'Certification', 'renaming an activity migrates components and settings');
+      mutate(() => { getNode(planner.id).attributes.standards = []; });
       // theme: light / dark / system (restore the viewer's own choice afterwards)
       const savedTheme = getThemeMode();
       const bg = () => getComputedStyle(document.body).backgroundColor;
@@ -222,8 +298,10 @@ async function settle() { await wait(50); for (let i = 0; i < 100 && (S.busy || 
       setThemeMode(savedTheme);
     } catch (e) { LOG.push('EXCEPTION ' + e.stack); }
     const fails = LOG.filter((l) => !l.startsWith('PASS')).length;
-    document.getElementById('out').textContent = (fails ? fails + ' PROBLEMS\n\n' : 'ALL PASSED\n\n') + LOG.join(
-      '\n');
+    const out = document.getElementById('out');
+    out.textContent = (fails ? fails + ' PROBLEMS\n\n' : 'ALL PASSED\n\n') + LOG.join('\n');
+    out.scrollTop = 0;
+    out.focus({ preventScroll: true }); // so the keyboard scrolls the results straight away
   })();
 </script>
 </body></html>
