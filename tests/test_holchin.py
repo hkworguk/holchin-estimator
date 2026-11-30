@@ -197,6 +197,95 @@ class ModelTests(unittest.TestCase):
         self.assertAlmostEqual(model.ComponentModel(attrs, merged).em, 1.5)
 
 
+class HelpTests(unittest.TestCase):
+    # Parameters whose meaning isn't obvious: each must carry a tooltip.
+    TRICKY = ["language", "maturity", "size_basis", "existing_sloc", "existing_requirements", "existing_use_cases",
+              "percent_requirements_modified", "percent_use_cases_modified", "percent_design_modified",
+              "percent_code_modified", "percent_integration", "new_sloc", "new_requirements", "new_use_cases",
+              "sloc_per_requirement", "sloc_per_use_case", "extra_effort_factor"]
+
+    def setUp(self):
+        from holchin import helpcontent
+        self.hc = helpcontent
+        self.settings = model.merged_settings(None)
+        self.schema = {p["key"]: p for p in model.parameter_schema(self.settings)}
+        self.payload = helpcontent.help_payload(self.settings)
+        self.help_page = (ROOT / "holchin" / "static" / "help.html").read_text(encoding="utf-8")
+        self.app = (ROOT / "holchin" / "static" / "app.js").read_text(encoding="utf-8")
+        self.model_src = (ROOT / "holchin" / "model.py").read_text(encoding="utf-8")
+
+    def test_tricky_parameters_have_tips(self):
+        missing = [k for k in self.TRICKY if len(self.schema[k].get("tip", "")) < 40]
+        self.assertEqual(missing, [])
+
+    def test_drivers_have_tips_with_ratings(self):
+        for k, p in self.schema.items():
+            if k.startswith("mult_") or k.startswith("sf_"):
+                self.assertIn("Ratings:", p.get("tip", ""), k)
+        # custom driver without a description still gets a generic tip
+        s = model.merged_settings({"multipliers": {"sec": {"label": "Security", "options": {"Nominal": 1, "High": 1.2}}}})
+        tip = next(p for p in model.parameter_schema(s) if p["key"] == "mult_sec")["tip"]
+        self.assertIn("High ×1.2", tip)
+
+    def test_all_placeholders_resolve(self):
+        import json
+        import re
+        text = json.dumps(self.payload, ensure_ascii=False) + json.dumps(list(self.schema.values()), ensure_ascii=False)
+        self.assertEqual(re.findall(r"\[\[missing: [^\]]*\]\]", text), [])
+        self.assertEqual(re.findall(r"\{\{[^}]*\}\}", text), [])
+
+    def test_every_link_target_exists(self):
+        import json
+        import re
+        ids = self.hc.anchors(self.payload["guide"])
+        ids.add("field-reference")
+        used = set()
+
+        def walk(o):
+            if isinstance(o, dict):
+                if o.get("anchor"):
+                    used.add(o["anchor"])
+                for v in o.values():
+                    walk(v)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v)
+        walk(self.payload["ui"])
+        blob = json.dumps(self.payload, ensure_ascii=False)
+        used |= set(re.findall(r'help\.html#([a-z0-9-]+)', blob))   # links from the app into the guide
+        used |= set(re.findall(r'href=\\"#([a-z0-9-]+)', blob))     # links within the guide
+        self.assertGreater(len(used), 20)
+        self.assertEqual(sorted(used - ids), [])
+
+    def test_no_help_text_hard_coded_outside_the_content_file(self):
+        # the app and the guide page only render what the server supplies
+        self.assertNotIn("const TIPS", self.app)
+        self.assertNotIn("help.html#", self.app)
+        self.assertNotIn("helpLink('", self.app)
+        for phrase in ("Getting started", "Holchin growth", "person-month", "Rules of thumb"):
+            self.assertNotIn(phrase, self.help_page, phrase)
+        # parameter help/tips and driver descriptions are not in model.py
+        self.assertNotIn('"tip":', self.model_src.replace('"tip": _driver_tip', ""))
+        self.assertNotIn('"help":', self.model_src)
+        self.assertNotIn('"description":', self.model_src)
+
+    def test_text_follows_the_projects_settings(self):
+        s = model.merged_settings({"hours_per_pm": 140, "sizing": {"sloc_per_requirement": 75}})
+        ui = self.hc.help_payload(s, ("ui",))["ui"]
+        self.assertIn("140", ui["kpi"]["Effort P50"]["tip"])
+        sc = {p["key"]: p for p in model.parameter_schema(s)}
+        self.assertIn("75 SLOC per requirement", sc["new_requirements"]["tip"])
+
+    def test_worked_example_matches_the_model(self):
+        body = next(x for x in self.payload["guide"]["sections"] if x["id"] == "form")
+        body = next(x for x in body["sections"] if x["id"] == "worked-example")["body"]
+        attrs = model.default_attributes(self.settings)
+        attrs.update(self.hc.content()["example"]["attributes"])
+        lk = model.ComponentModel(attrs, self.settings).point("likely")
+        self.assertIn(f"{round(lk['esloc']):,} ESLOC", body)
+        self.assertIn(f"{round(lk['effort_pm'])} person-months", body)
+
+
 class ValidationTests(unittest.TestCase):
     def setUp(self):
         from holchin import validate
@@ -259,6 +348,12 @@ class ServerTests(unittest.TestCase):
 
     def test_static_and_api(self):
         self.assertIn("Holchin", self.req("/"))
+        self.assertIn('href="help.html"', self.req("/"))
+        self.assertIn("/api/help", self.req("/help.html"))
+        guide = json.loads(self.req("/api/help"))["guide"]
+        self.assertIn("field-reference", [x["id"] for x in guide["sections"]])
+        ui = json.loads(self.req("/api/schema", {}))["help"]
+        self.assertIn("Effort P50", ui["kpi"])
         self.assertIn("renderTree", self.req("/app.js"))
         proj = json.loads(self.req("/api/project"))["project"]
         est = json.loads(self.req("/api/estimate", proj))

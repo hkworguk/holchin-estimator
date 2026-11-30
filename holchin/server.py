@@ -10,7 +10,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import model, yamlio
+from . import helpcontent, model, yamlio
 
 STATIC = Path(__file__).parent / "static"
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -96,6 +96,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/defaults":
             return self._json({"settings": model.DEFAULT_SETTINGS,
                                "size_bases": model.SIZE_BASES})
+        if path == "/api/help":
+            # the user guide + tooltips, resolved against the open project's (saved) settings
+            with a.lock:
+                s = model.merged_settings(a.project.get("settings"))
+            return self._json(helpcontent.help_payload(s))
         self._json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
 
     def do_POST(self):
@@ -106,7 +111,11 @@ class Handler(BaseHTTPRequestHandler):
                 proj = self._body_json()
                 s = model.merged_settings(proj.get("settings"))
                 return self._json({"parameters": model.parameter_schema(s), "settings": s,
-                                   "defaults": model.default_attributes(s)})
+                                   "defaults": model.default_attributes(s),
+                                   "help": helpcontent.help_payload(s, ("ui",))["ui"]})
+            if path == "/api/help":
+                proj = self._body_json()
+                return self._json(helpcontent.help_payload(model.merged_settings(proj.get("settings"))))
             if path == "/api/estimate":
                 proj = self._body_json()
                 return self._json(model.estimate(proj))

@@ -20,6 +20,21 @@ python3 -m holchin --no-browser
 
 ## Using it
 
+**Help.** Click **Help** in the toolbar (or press F1) for the full user guide: how to fill in
+the forms, how to choose three-point ranges, and how to read every chart. Hover any **i** icon
+in the app for a short explanation, or click a **?** to jump to the matching guide section.
+
+All help text lives in one file, [holchin/help_content.yaml](holchin/help_content.yaml): every
+tooltip, every help line under a field, every driver description, and the whole user guide.
+Nothing is hard-coded in the app or in `help.html`, which only render what the server supplies.
+Numbers in the text are placeholders resolved against the model when the help is served, such
+as `{{default:hours_per_pm}}`, `{{growth:SRR:new}}`, `{{example:esloc}}` and
+`{{validation:bias}}`. Defaults, growth ranges, the worked example and the validation statistics
+therefore always match what the tool calculates, and tooltips reflect the open project's own
+settings. The placeholder syntax is documented at the top of
+[holchin/helpcontent.py](holchin/helpcontent.py). The file is re-read when it changes, so you
+can edit the help and just reload the page.
+
 **Tree (left).** Groups can be nested to any depth. Components are the leaves, and only
 components hold estimates. Each group shows the roll-up of everything beneath it.
 
@@ -148,11 +163,16 @@ fields you care about.
 
 - **New effort driver (no code change):** *Settings → Effort drivers → Add*, or add an
   entry under `settings.multipliers` in the YAML. It appears on every component and
-  multiplies effort.
+  multiplies effort. Its tooltip text comes from `drivers.<key>` in `help_content.yaml`,
+  or from a `description` on the driver in the project YAML. The rating factors are added
+  to the tooltip automatically.
 - **New captured field:** append a dict to `BASE_PARAMETERS` in
   [holchin/model.py](holchin/model.py), with `key`, `label`, `type`, `section` and
   `default`. The types are `text`, `textarea`, `number`, `int`, `percent`, `select`,
-  `tri` and `tri_percent`. The UI form and the YAML pick it up automatically.
+  `tri` and `tri_percent`. Then add its text under `parameters.<key>` in
+  [holchin/help_content.yaml](holchin/help_content.yaml): `help` is the short line under
+  the field, and `tip` is the **i** tooltip. The UI form, the YAML and the user guide's
+  field reference all pick it up automatically.
 - **Use it in the maths:** read `self.a["your_key"]` in `ComponentModel` and fold it
   into `evaluate()`. Three-point inputs go in `TRI_KEYS` so that they are sampled.
 
@@ -163,7 +183,9 @@ holchin/model.py     parameter registry, defaults, estimation and Monte Carlo
 holchin/yamlio.py    dependency-free YAML reader/writer
 holchin/server.py    http.server JSON API + static files
 holchin/validate.py  estimate-vs-actual accuracy report and local calibration
-holchin/static/      single-page UI (index.html, app.js, app.css)
+holchin/help_content.yaml  ALL help text: tooltips, field help, driver descriptions, user guide
+holchin/helpcontent.py     loads it and resolves its placeholders against the model
+holchin/static/      single-page UI (index.html, app.js, app.css) and guide renderer (help.html)
 examples/sample.yaml worked example
 examples/model_validation_baseline.yaml   155 historical projects with actuals
 tools/build_validation_baseline.py        rebuilds the baseline from the PROMISE files

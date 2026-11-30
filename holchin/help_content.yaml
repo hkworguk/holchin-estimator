@@ -1,0 +1,748 @@
+# Holchin Estimator - single source for ALL help text.
+#
+#   parameters:  for each component field (keyed by parameter key in model.py BASE_PARAMETERS):
+#                help = short line shown under the field; tip = longer text in its (i) tooltip
+#   drivers:     description of each default effort driver, keyed by driver key (used as its tooltip)
+#   driver_kinds: text appended to every effort-multiplier / scale-factor tooltip
+#   ui:          tooltips and snippets for the app (form sections, KPI tiles, charts, settings)
+#   example:     inputs for the guide's worked example; its results are computed by the model
+#   guide:       the user guide (help.html renders it); section ids are link targets
+#
+# Tooltips are plain text (newlines allowed). Guide 'body' / 'lede' and ui 'html' are HTML.
+# Numbers should come from placeholders so they always match the model - see holchin/helpcontent.py:
+#   {{setting:path}} {{default:path}} {{setting:path|pct}} {{growth:SRR:new}} {{growth_table}}
+#   {{example:key}} {{validation:key}} {{model:CONSTANT}} {{spread:low}} {{schedule_doubling}}
+#   {{hours_per_year:default}} {{kpi_table}}
+# This file is re-read when it changes: edit it and reload the page.
+
+parameters:
+  language:
+    tip: |-
+      The main programming language. Its effort factor (Settings > Languages) multiplies effort: 1.0 is the baseline, below 1 means less effort per line.
+      If a component mixes languages, pick the dominant one or split it into separate components.
+  maturity:
+    help: "Selects the code-growth range applied to new and adapted code."
+    tip: |-
+      The last programme milestone actually completed. Estimates made early nearly always grow as detail emerges (Barry Holchin's code-growth finding), so the model grows new and adapted size by a three-point percentage that narrows as the programme matures.
+      In this project, new code at SRR grows {{growth:SRR:new}} (low / likely / high); at CDR {{growth:CDR:new}}.
+      Use 'Delivered' for actual, final sizes (no growth). The built-in ranges are illustrative: calibrate them in Settings > Holchin growth.
+  size_basis:
+    help: "Which measure drives ESLOC. Other bases are still shown as cross-checks."
+    tip: |-
+      Which measure drives size (ESLOC):
+      - SLOC: new SLOC + existing SLOC x adaptation factor (DM/CM/IM). Best once a design exists.
+      - Requirements: (new + modified existing requirements) x SLOC per requirement. Useful early.
+      - Use cases: (new + modified existing use cases) x SLOC per use case.
+      - Max / Average: of whichever bases have data - a cautious or blended view.
+      Bases you don't select are still shown in the 'Size cross-check by basis' chart.
+  existing_sloc:
+    help: "Required for an existing baseline. Leave at 0 for all-new development."
+    tip: |-
+      Lines of existing code this component reuses or modifies, counted with your usual convention (e.g. logical or physical lines, excluding comments and blanks).
+      Only the share that must change counts towards size, via Design / Code / Integration modified.
+      Leave at 0 for all-new work: the 'Modification of existing' section is then hidden and ignored.
+  existing_requirements:
+    tip: |-
+      Requirements carried forward from the existing system. Only used together with 'Requirements modified' when the sizing basis uses requirements.
+      Example: 400 existing requirements with 20% modified count as 80 requirements, at {{setting:sizing.sloc_per_requirement}} SLOC each.
+  existing_use_cases:
+    tip: |-
+      Use cases carried forward from the existing system. Only used together with 'Use cases modified' when the sizing basis uses use cases.
+      Example: 30 existing use cases with 10% modified count as 3 use cases, at {{setting:sizing.sloc_per_use_case}} SLOC each.
+  percent_requirements_modified:
+    tip: |-
+      Share of the existing requirements that are new, changed or need re-verification. Drives requirements-based size only.
+      Typical: 5-15% for a maintenance release, 20-40% for a significant upgrade.
+  percent_use_cases_modified:
+    tip: |-
+      Share of the existing use cases that change. Drives use-case-based size only.
+  percent_design_modified:
+    help: "% of the existing design that must change."
+    tip: |-
+      DM: share of the existing design (architecture, interfaces, detailed design) that must be redesigned. Weighted {{setting:adaptation_weights.design|pct}} in the adaptation factor.
+      Rules of thumb: 0% pure reuse; 10-20% minor enhancement; 30-50% significant rework; above 50% consider treating the code as new.
+      Adapted ESLOC = existing SLOC x ({{setting:adaptation_weights.design}} DM + {{setting:adaptation_weights.code}} CM + {{setting:adaptation_weights.integration}} IM).
+  percent_code_modified:
+    help: "% of the existing code that must change."
+    tip: |-
+      CM: share of the existing code that will be changed (modified or rewritten lines / total lines). Weighted {{setting:adaptation_weights.code|pct}} in the adaptation factor.
+      Rules of thumb: 5-10% bug-fix release; 10-30% re-host or enhancement; 50%+ major rewrite.
+      CM is usually no more than DM: code changes follow design changes.
+  percent_integration:
+    help: "% of the integration and test effort of new code needed to integrate the existing code."
+    tip: |-
+      IM: integration and test effort for the existing code, as a % of what integrating and testing the same amount of new code would take. Weighted {{setting:adaptation_weights.integration|pct}} in the adaptation factor.
+      Often the largest of the three: even unchanged code must be regression tested. 100% means testing all of it as if it were new.
+      Rules of thumb: 10-30% with strong automated regression tests; 50-100% if testing is manual.
+  new_sloc:
+    tip: |-
+      Lines of brand-new code, as a range:
+      - Low: optimistic but plausible (about a 1-in-10 chance of being smaller).
+      - Most likely: your single best guess.
+      - High: pessimistic but plausible (about a 1-in-10 chance of being bigger).
+      Don't add growth yourself - programme maturity adds Holchin growth on top. 'spread' fills low/high as {{spread:low}} / {{spread:high}} of most likely; size ranges are usually skewed high.
+  new_requirements:
+    tip: |-
+      New requirements (e.g. 'shall' statements) this component must meet, as a range. Converted to size at {{setting:sizing.sloc_per_requirement}} SLOC per requirement (Settings) when the sizing basis uses requirements; otherwise shown as a cross-check.
+  new_use_cases:
+    tip: |-
+      New use cases this component must support, as a range. Converted to size at {{setting:sizing.sloc_per_use_case}} SLOC per use case (Settings) when the sizing basis uses use cases; otherwise shown as a cross-check.
+  sloc_per_requirement:
+    help: "Leave blank to use the project setting."
+    tip: |-
+      Overrides the project's rate ({{setting:sizing.sloc_per_requirement}} SLOC per requirement) for this component only. Derive it from completed work: delivered SLOC / number of requirements. Requirement granularity varies a lot between teams, so local data beats any default.
+  sloc_per_use_case:
+    help: "Leave blank to use the project setting."
+    tip: |-
+      Overrides the project's rate ({{setting:sizing.sloc_per_use_case}} SLOC per use case) for this component only. Derive it from completed work: delivered SLOC / number of use cases.
+  extra_effort_factor:
+    help: "Free multiplier for anything not covered by the drivers above."
+    tip: |-
+      Multiplies effort for anything the drivers above don't cover, e.g. 1.10 for a new security accreditation, 0.95 for a mature reuse library.
+      Keep it close to 1 and record the reason in the description: stacked ad-hoc factors hide assumptions.
+
+drivers:
+  complexity: |-
+    How hard the software is to design and build: control logic, maths, device I/O, data management and user interface. Very Low = simple data entry; High = real-time, distributed or heavy numerics; Extra High = hard real-time with complex scheduling or safety-critical algorithms.
+  reliability: |-
+    The consequence of a software failure. Very Low = slight inconvenience; Nominal = moderate, easily recoverable losses; High = high financial loss; Very High = risk to human life.
+  team_capability: |-
+    Ability, efficiency and thoroughness of the team, compared with the industry as a whole (not with your organisation). Nominal = 55th percentile; Very High = 90th. Be honest: optimism here is common.
+  platform_volatility: |-
+    How often the underlying hardware, OS, middleware or tools change during development. Low = major change every 12 months; Very High = major change every 2 weeks.
+  process_maturity: |-
+    Maturity of the development process, as a CMMI level (or your best equivalent). Level 1 = ad hoc; Level 3 = defined and standardised; Level 5 = continuously optimising.
+
+# appended to every driver's tooltip, before its rating table
+driver_kinds:
+  multiplier: "Effort multiplier: effort is multiplied by the rating's factor."
+  scale_factor: "Scale factor: adds 0.01 x its value to the size exponent, so it matters more the bigger the component."
+
+ui:
+  sections:
+    General:
+      anchor: form-general
+      tip: |-
+        What this component is, its language, how mature the programme is (which sets Holchin growth) and which measure drives its size.
+    Existing baseline:
+      anchor: form-existing
+      tip: |-
+        The existing code, requirements and use cases this component builds on. Existing SLOC is required for any reuse; leave it at 0 for all-new work.
+    Modification of existing:
+      anchor: form-modification
+      tip: |-
+        How much of the existing baseline must change, in lifecycle order. Only shown when Existing SLOC is entered. Each value is a three-point range.
+    New development:
+      anchor: form-new
+      tip: |-
+        Brand-new work, each as a low / most likely / high range. Enter whichever measures you have; the sizing basis decides which one drives size.
+    Sizing overrides:
+      anchor: form-overrides
+      tip: |-
+        Component-specific conversion rates. Leave blank to use the project settings.
+    Effort adjustment:
+      anchor: form-drivers
+      tip: |-
+        Cost drivers that multiply effort (and, if configured, scale factors that change the size exponent). Nominal = no adjustment.
+    Custom attributes:
+      anchor: form-custom
+      tip: |-
+        Any extra fields you want to record against the component, e.g. safety level or actual_effort_pm. Saved in the YAML file; actual_effort_pm also enables the Actual effort tile.
+  kpi:
+    Effort P50:
+      tip: |-
+        Median effort in person-months ({{setting:hours_per_pm}} h each): a 50% chance the work takes this or less. Use it for planning the most likely outcome, not for commitments.
+    Effort P80:
+      tip: |-
+        80% confidence effort: only a 1-in-5 chance of overrunning it. A common basis for budgets and bids.
+    Cost P80:
+      tip: |-
+        P80 effort x {{setting:hours_per_pm}} hours per person-month x labour rate ({{setting:currency}}{{setting:labour_rate_per_hour}} per hour).
+    Schedule P50:
+      tip: |-
+        Median calendar duration, from effort: {{setting:schedule.C}} x PM^{{setting:schedule.D}}. For a group it is computed from the group's total effort, not by adding children.
+    Size (likely):
+      tip: |-
+        Most-likely equivalent SLOC (ESLOC): new code + adapted existing code + Holchin growth, using the most-likely inputs. The MC figures show the simulated spread.
+    Actual effort:
+      tip: |-
+        Recorded actual effort from the custom attribute actual_effort_pm, compared with the most-likely estimate. For a group, only components with actuals are counted.
+  cards:
+    contrib:
+      anchor: read-contribution
+      tip: |-
+        Each child's median effort (bar) with its P10-P90 range (whiskers), largest first. Wide whiskers mark the riskiest parts. Click a bar to open it.
+    three:
+      anchor: read-three-point
+      tip: |-
+        Diamonds: estimates with every input at its low or high (extremes, rarely all happen together). Dot: all inputs most likely. Triangle: PERT mean. Shaded bands: where the Monte Carlo results fall (darker = P10-P90). Use the buttons to switch measure.
+    hist:
+      anchor: read-histogram
+      tip: |-
+        How often each outcome occurred across the Monte Carlo runs. Tall, narrow = confident; wide or long right tail = uncertain. Dashed lines mark P50 and P80.
+    scurve:
+      anchor: read-scurve
+      tip: |-
+        Read across from a confidence level to the value, or up from a value to its confidence. Hover to read any point. A steep curve means low uncertainty.
+    comp:
+      anchor: read-composition
+      tip: |-
+        Where the most-likely size comes from: new code, the modified share of existing code, and Holchin growth. Large growth means an immature estimate.
+    bases:
+      anchor: read-crosscheck
+      tip: |-
+        Size from each sizing basis, before growth. Big disagreement between bases is a warning sign: check the inputs or the SLOC-per-requirement / use-case rates.
+    mults:
+      anchor: read-multipliers
+      tip: |-
+        Each driver's multiplier. Red bars increase effort, blue bars reduce it; the combined factor is the product of all of them.
+    table:
+      anchor: read-table
+      tip: |-
+        Point estimates (all inputs low / most likely / PERT / all high) next to Monte Carlo percentiles. P80 is highlighted as a typical commitment level.
+  settings:
+    labour_rate_per_hour:
+      tip: Blended cost per hour, used only for cost figures.
+    hours_per_pm:
+      anchor: settings-hours
+      tip: |-
+        Hours in a person-month. The default {{default:hours_per_pm}} is the COCOMO convention (about 19 days x 8 h; Boehm 1981). Work out your own as productive hours per person per year / 12 - see 'Hours per person-month' in the user guide. Affects hours and cost only.
+    effort.A:
+      tip: |-
+        Productivity constant in PM = A x KESLOC^B x multipliers. Calibrate from completed projects (python -m holchin.validate reports a fitted A).
+    effort.B:
+      tip: |-
+        Size exponent. Above 1 = diseconomy of scale (bigger projects are less productive per line). Default {{default:effort.B}}, the COCOMO II nominal value.
+    schedule.C:
+      tip: Schedule constant in months = C x PM^D.
+    schedule.D:
+      tip: |-
+        Schedule exponent. At the current value, doubling effort adds about {{schedule_doubling}} to the schedule.
+    adaptation_weights.design:
+      tip: |-
+        Weight of design modified (DM) in the adaptation factor. Default {{default:adaptation_weights.design}}. The three weights normally sum to 1.
+    adaptation_weights.code:
+      tip: Weight of code modified (CM). Default {{default:adaptation_weights.code}}.
+    adaptation_weights.integration:
+      tip: Weight of integration & test modified (IM). Default {{default:adaptation_weights.integration}}.
+    sizing.sloc_per_requirement:
+      tip: |-
+        Average delivered SLOC per requirement, used by the requirements sizing basis. Derive it from your own completed projects.
+    sizing.sloc_per_use_case:
+      tip: Average delivered SLOC per use case, used by the use-case sizing basis.
+    monte_carlo.iterations:
+      tip: |-
+        Number of simulated outcomes. The default {{default:monte_carlo.iterations}} is plenty; more is smoother but slower.
+    monte_carlo.seed:
+      tip: Fixes the random numbers so results are repeatable. Change it to check results are stable.
+    monte_carlo.correlation:
+      tip: |-
+        How much components tend to overrun together (0-1). 0 = independent, so overruns cancel out and group ranges look narrow. 0.3-0.5 is realistic for one programme; growth always uses at least {{model:GROWTH_MIN_CORRELATION}}.
+    maturity:
+      anchor: holchin-growth
+      tip: |-
+        Percentage growth from today's size estimate to delivered size, per milestone, as low / likely / high. Separate rows for new and adapted code. Defaults are illustrative: calibrate them from your own history.
+    languages:
+      tip: Effort factor per language, relative to 1.0. Lower means less effort for the same ESLOC.
+    mults:
+      anchor: settings-drivers
+      tip: |-
+        Each driver becomes a dropdown on every component. Options are Name=factor pairs; Nominal should be 1.
+  text:
+    welcome:
+      html: |-
+        <b>New here?</b> Build a tree of groups and components on the left, then select a component and fill in its size. Hover any <span class="info" aria-hidden="true">i</span> icon for an explanation, or <a href="help.html#getting-started" target="_blank" rel="noopener">read the user guide</a> (F1).
+    settings_intro:
+      html: |-
+        Hover the <b>i</b> icons for what each setting does. For how to calibrate them, see the <a href="help.html#settings" target="_blank" rel="noopener">settings and calibration guide</a>.
+    spread_button:
+      tip: Fill low / high from most likely ({{spread:low}} / {{spread:high}})
+
+example:
+  name: Planner core
+  description: A Java re-host at SRR with an optimiser added (from examples/sample.yaml).
+  attributes:
+    language: Java
+    maturity: SRR
+    existing_sloc: 85000
+    percent_design_modified: {low: 10, likely: 20, high: 35}
+    percent_code_modified: {low: 15, likely: 25, high: 45}
+    percent_integration: {low: 40, likely: 60, high: 90}
+    new_sloc: {low: 12000, likely: 18000, high: 30000}
+    mult_complexity: High
+
+guide:
+  title: Holchin Estimator user guide
+  lede: |-
+    How to describe your software in the estimator, and how to read what it tells you. In the app, hover any
+    <span class="info" aria-hidden="true">i</span> icon for a short explanation, or click a
+    <span class="help-link" aria-hidden="true">?</span> to jump to the matching section here.
+  sections:
+    - id: getting-started
+      title: Getting started
+      body: |
+        <p>The estimator turns a description of your software (how big it is, how much existing code it reuses and how
+        mature the programme is) into ranges of effort, cost and schedule. Every input can be a range, and the tool simulates
+        thousands of possible outcomes, so you get a probability for each answer rather than one number.</p>
+        <ol>
+          <li><b>Start it:</b> <code>./run.sh</code> (or <code>python3 -m holchin my_project.yaml</code>). It opens in your browser.</li>
+          <li><b>Build the tree</b> on the left: <i>groups</i> for systems, subsystems or teams, and <i>components</i> for the
+            pieces of software you'll estimate (<a href="#tree">building the tree</a>).</li>
+          <li><b>Select a component</b> and fill in its form (<a href="#form">completing a component</a>). Results update as you type.</li>
+          <li><b>Read the results</b>: select any group, or the project at the top, to see the roll-up of everything beneath it
+            (<a href="#results">reading the results</a>).</li>
+          <li><b>Save</b> (Ctrl+S). Everything, including the settings, is stored in a single YAML file.</li>
+        </ol>
+        <p>The screen has three areas: the <b>toolbar</b> (files, undo, settings, theme, this guide), the <b>tree</b> on the left,
+        and the <b>detail panel</b>. The detail panel shows the form and charts for a component, or the roll-up charts for a group.</p>
+        <div class="callout">To try it out first, open <code>examples/sample.yaml</code>: a small satellite programme.</div>
+
+    - id: tree
+      title: Building the tree
+      body: |
+        <ul>
+          <li><b>Groups</b> hold other groups or components, nested as deep as you like. A group has no inputs of its own: its
+            figures are the <a href="#rollup">roll-up</a> of everything inside it.</li>
+          <li><b>Components</b> are the units you estimate. A good component is something one team could build and that has
+            a clear size: a CSCI, a service, a library, a major module. Very small components are fiddly; very large
+            ones hide too much.</li>
+        </ul>
+        <table>
+          <thead><tr><th>To…</th><th>Do this</th></tr></thead>
+          <tbody>
+            <tr><td>Add</td><td><b>＋ Group</b> / <b>＋ Component</b> adds inside the selected group, or after the selected component.</td></tr>
+            <tr><td>Rename</td><td>Double-click the name, or press <kbd>F2</kbd>.</td></tr>
+            <tr><td>Move</td><td>Drag onto a group to put it inside; drag to the top or bottom edge of a row to place it before or after.
+              Or use the <b>Parent</b> drop-down on the detail panel, or right-click → <i>Move to…</i></td></tr>
+            <tr><td>Move several</td><td><kbd>Ctrl</kbd>/<kbd>⌘</kbd>-click or <kbd>Shift</kbd>-click to multi-select, then drag them or right-click.</td></tr>
+            <tr><td>Regroup</td><td>Right-click → <i>Put in a new group</i>.</td></tr>
+            <tr><td>Duplicate / delete</td><td>Right-click, <kbd>Ctrl</kbd>+<kbd>D</kbd>, or <kbd>Delete</kbd>. Undo with <kbd>Ctrl</kbd>+<kbd>Z</kbd>.</td></tr>
+            <tr><td>Find</td><td>Type in the <b>Filter</b> box above the tree.</td></tr>
+          </tbody>
+        </table>
+        <p>Each row shows its median effort (P50, in person-months) and a small bar showing its share of the whole project.
+        A <b class="warn-ico">!</b> marks a component with a <a href="#read-warnings">warning</a>.</p>
+
+    - id: form
+      title: Completing a component
+      body: |
+        <p>Select a component to open its form. Sections can be collapsed, and the grey text at the right of each heading summarises
+        what's been entered. You don't need every field: <b>enter the size measures you actually have</b>, choose the
+        sizing basis that matches, and leave the rest at zero.</p>
+        <div class="callout">Most numeric inputs take a <b>low / most likely / high</b> range. Read
+        <a href="#three-point">three-point estimates</a> before filling them in: how you choose the range matters more than any single number.</div>
+      sections:
+        - id: form-general
+          title: General
+          body: |
+            <ul>
+              <li><b>Description, owner:</b> free text, saved with the estimate. Record your assumptions here: anyone
+                reviewing the estimate will want them.</li>
+              <li><b>Primary language:</b> selects a language effort factor (Settings → Languages). If a component mixes
+                languages, choose the dominant one or split the component.</li>
+              <li><b>Programme maturity:</b> the last milestone <i>actually completed</i>. This selects how much
+                <a href="#holchin-growth">Holchin growth</a> is added. Choose <i>Delivered</i> only for final, actual sizes.</li>
+              <li><b>Sizing basis:</b> which measure drives the size:
+                <table>
+                  <thead><tr><th>Basis</th><th>Size (before growth)</th><th>Use when</th></tr></thead>
+                  <tbody>
+                    <tr><td>SLOC</td><td>new SLOC + existing SLOC × adaptation factor</td><td>a design exists, or there is comparable code to count</td></tr>
+                    <tr><td>Requirements</td><td>(new + existing × % modified) × SLOC per requirement</td><td>early, when requirements are the best evidence</td></tr>
+                    <tr><td>Use cases</td><td>(new + existing × % modified) × SLOC per use case</td><td>use-case-driven projects</td></tr>
+                    <tr><td>Max</td><td>the largest of the bases that have data</td><td>you want a cautious view</td></tr>
+                    <tr><td>Average</td><td>the mean of the bases that have data</td><td>several bases are roughly equally credible</td></tr>
+                  </tbody>
+                </table>
+                Bases you don't select are still calculated and shown in the <a href="#read-crosscheck">size cross-check</a> chart.
+                That makes them a useful sanity check.</li>
+            </ul>
+        - id: form-existing
+          title: Existing baseline
+          body: |
+            <p>Describe existing material this component builds on: code being reused, modified or re-hosted.</p>
+            <ul>
+              <li><b>Existing SLOC <span style="color:var(--critical)">*</span></b> is required for any reuse. Count it
+                the same way you count new code (for example logical lines, excluding comments and blanks). <b>Leave it at 0 for all-new
+                work</b>: the <i>Modification of existing</i> section is then hidden and ignored.</li>
+              <li><b>Existing requirements / use cases</b> (optional) only matter when the sizing basis uses requirements or use cases.</li>
+            </ul>
+        - id: form-modification
+          title: Modification of existing
+          body: |
+            <p>Only shown once Existing SLOC is entered. The fields follow the lifecycle: requirements, use cases, design, code, then
+            integration and test. Each is a percentage range.</p>
+            <p>Existing code doesn't count at full size. Only the work needed to adapt it counts, through the <b>adaptation factor</b>:</p>
+            <pre>Adapted ESLOC = Existing SLOC × ({{setting:adaptation_weights.design}} × DM + {{setting:adaptation_weights.code}} × CM + {{setting:adaptation_weights.integration}} × IM)</pre>
+            <table>
+              <thead><tr><th>Field</th><th>Meaning</th><th>Typical values</th></tr></thead>
+              <tbody>
+                <tr><td>Requirements modified</td><td>Share of existing requirements that are new, changed or need re-verifying (requirements basis only)</td><td>5–15% maintenance; 20–40% significant upgrade</td></tr>
+                <tr><td>Use cases modified</td><td>Share of existing use cases that change (use-case basis only)</td><td>as above</td></tr>
+                <tr><td><b>DM</b>: design modified</td><td>Share of the existing design (architecture, interfaces, detailed design) that must be redesigned</td><td>0% pure reuse; 10–20% minor; 30–50% major rework</td></tr>
+                <tr><td><b>CM</b>: code modified</td><td>Share of existing lines that will be changed or rewritten</td><td>5–10% bug-fix; 10–30% re-host or enhancement; 50%+ rewrite</td></tr>
+                <tr><td><b>IM</b>: integration & test</td><td>Integration and test effort for the existing code, as a % of what the same amount of new code would need</td><td>10–30% with strong automated tests; 50–100% if manual</td></tr>
+              </tbody>
+            </table>
+            <div class="callout warn-c"><b>Don't under-rate IM.</b> Even unchanged code has to be regression-tested, and IM is often the
+            largest of the three. If DM and CM are both above about 50%, it's usually more honest to treat the code as new.</div>
+        - id: form-new
+          title: New development
+          body: |
+            <p>Brand-new work, as ranges: <b>new SLOC</b>, <b>new requirements</b> and <b>new use cases</b>. Enter whichever you have.
+            Don't add your own contingency for growth: programme maturity adds Holchin growth on top. Each range shows a small triangle
+            of its shape, the PERT mean, and a rough standard deviation (σ ≈ (high − low) / 6).</p>
+        - id: form-overrides
+          title: Sizing overrides
+          body: |
+            <p><b>SLOC per requirement</b> and <b>SLOC per use case</b> override the project-wide rates (currently
+            {{setting:sizing.sloc_per_requirement}} and {{setting:sizing.sloc_per_use_case}}) for this component only.
+            Leave them blank to use the project setting. The right rate depends heavily on how a team writes requirements, so
+            base it on your own completed work: delivered SLOC ÷ number of requirements.</p>
+        - id: form-drivers
+          title: Effort adjustment
+          body: |
+            <p>Cost drivers describe the product, people and environment. Each rating applies a multiplier to effort:
+            <i>Nominal</i> = × 1.0, and the drop-down shows each rating's factor. Hover the <span class="info" aria-hidden="true">i</span>
+            for what each rating means. Rate against the <b>industry as a whole</b>, not against your own organisation, and be
+            wary of optimism about team capability.</p>
+            <p>If your settings define <b>scale factors</b> (as in the validation baseline), they appear here too, marked
+            <i>(exponent)</i>. Instead of multiplying effort they add to the size exponent, so they matter more for large components.</p>
+            <p><b>Additional effort factor</b> covers anything the drivers don't, such as a new accreditation or an unusually good reuse library.
+            Keep it close to 1 and write down why in the description.</p>
+        - id: form-custom
+          title: Custom attributes
+          body: |
+            <p>Add any field you like: a safety level, a contract line item, a reference. These are saved in the YAML and ignored by the
+            calculation, with one exception: <code>actual_effort_pm</code> (and optionally <code>actual_schedule_months</code>)
+            records what the work <i>actually</i> took. Components with it get an <b>Actual effort</b> tile, and
+            <a href="#validation">validation</a> uses them.</p>
+        - id: worked-example
+          title: Worked example
+          body: |
+            <p>"{{example:name}}": {{example:description}} Figures below use the built-in default settings and are calculated by the model.</p>
+            <table>
+              <thead><tr><th>Input (most likely)</th><th>Value</th></tr></thead>
+              <tbody>
+                <tr><td>Existing SLOC</td><td class="num">{{example:existing_sloc}}</td></tr>
+                <tr><td>DM / CM / IM</td><td class="num">{{example:dm}}% / {{example:cm}}% / {{example:im}}%</td></tr>
+                <tr><td>New SLOC</td><td class="num">{{example:new_sloc}}</td></tr>
+                <tr><td>Maturity</td><td class="num">{{example:maturity}} (growth {{example:growth_new}}% new, {{example:growth_reused}}% adapted)</td></tr>
+                <tr><td>Language / complexity</td><td class="num">{{example:language}} ×{{example:factor_language}}; complexity {{example:complexity}} ×{{example:factor_product_complexity}}</td></tr>
+              </tbody>
+            </table>
+            <ol>
+              <li>Adaptation factor = {{default:adaptation_weights.design}}×{{example:dm}}% + {{default:adaptation_weights.code}}×{{example:cm}}% + {{default:adaptation_weights.integration}}×{{example:im}}% = <b>{{example:aaf_pct}}%</b>,
+                so adapted size = {{example:existing_sloc}} × {{example:aaf_pct}}% = <b>{{example:adapted}}</b> ESLOC.</li>
+              <li>Growth = {{example:new_sloc}} × {{example:growth_new}}% + {{example:adapted}} × {{example:growth_reused}}% = <b>{{example:growth}}</b> ESLOC.</li>
+              <li>Total = {{example:new_sloc}} + {{example:adapted}} + {{example:growth}} = <b>{{example:esloc}} ESLOC</b>.</li>
+              <li>Effort = {{example:A}} × {{example:kesloc}}<sup>{{example:B}}</sup> × {{example:em}} ≈ <b>{{example:pm_likely}} person-months</b> (most likely).</li>
+            </ol>
+            <p>With every input at its low value it's {{example:pm_low}} PM, and at its high value {{example:pm_high}} PM. The PERT mean is
+            {{example:pm_pert}} PM. The simulation then shows how likely each value in that span is: here the P50 is about {{example:p50}} PM
+            and the P80 about {{example:p80}} PM.</p>
+
+    - id: three-point
+      title: Three-point estimates
+      body: |
+        <p>A single number hides how uncertain it is. A range lets the tool show it.</p>
+        <table>
+          <thead><tr><th>Value</th><th>Means</th><th>Ask yourself</th></tr></thead>
+          <tbody>
+            <tr><td><b>Low</b></td><td>Optimistic but plausible: about a 1-in-10 chance of being smaller</td><td>"If things go well, how small could it be?"</td></tr>
+            <tr><td><b>Most likely</b></td><td>Your single best guess: the most probable value</td><td>"What do I really expect?"</td></tr>
+            <tr><td><b>High</b></td><td>Pessimistic but plausible: about a 1-in-10 chance of being bigger</td><td>"If the known risks hit, how big?"</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><b>Ranges are usually skewed high.</b> Things rarely turn out much smaller than expected, but they often turn out much
+            bigger. The <b>spread</b> button fills low and high as {{spread:low}} and {{spread:high}} of the most likely value: a reasonable
+            starting point to adjust.</li>
+          <li><b>Low ≤ most likely ≤ high.</b> Fields turn red if not.</li>
+          <li><b>Don't make every range narrow.</b> A range that's too narrow gives false confidence. If you really don't know, show it.</li>
+          <li><b>Certain values</b> (for example measured existing code) can have low = likely = high.</li>
+        </ul>
+        <p>In the simulation each range is treated as a triangular distribution. The <b>PERT mean</b>
+        (low + 4 × likely + high) / 6 is shown as a quick summary.</p>
+
+    - id: results
+      title: Reading the results
+      body: |
+        <p>The results come from a <b>Monte Carlo simulation</b>. The model is run thousands of times ({{setting:monte_carlo.iterations}} in this project),
+        each time picking values from your ranges. The spread of outcomes is your uncertainty. A <b>P-value</b> is a confidence level:
+        <b>P80 = 80% of the simulated outcomes were at or below this value</b>.</p>
+      sections:
+        - id: read-kpis
+          title: Summary tiles
+          body: |
+            <table>
+              <thead><tr><th>Tile</th><th>What it means</th></tr></thead>
+              <tbody>{{kpi_table}}</tbody>
+            </table>
+            <div class="callout"><b>Which number should I use?</b> Plan the work against P50. Commit (budget, bid, promise) at P70–P90 depending on
+            how much an overrun would cost you. Never commit to the "most likely" point estimate: by construction, you'll overrun it more than half the time.</div>
+        - id: read-contribution
+          title: Contribution by child
+          note: groups
+          body: |
+            <p>Each child's median effort is shown as a bar, with its P10–P90 range as whiskers, largest first. Long bars are where the effort is;
+            <b>long whiskers are where the risk is</b>. Spend your estimating time refining those. Click a bar to open that child.</p>
+        - id: read-three-point
+          title: Three-point estimate
+          body: |
+            <p>A number line for the selected measure (switch between Effort, Cost, Schedule and Size with the buttons):</p>
+            <ul>
+              <li><b>◆ Low / High:</b> the result with <i>every</i> input at its low (or high) value at once. These are extremes; all the
+                optimistic or all the pessimistic things rarely happen together.</li>
+              <li><b>● Likely:</b> every input at its most likely value. <b>▲ PERT:</b> every input at its PERT mean.</li>
+              <li><b>Shaded bands:</b> where the simulated outcomes actually fall: darker for P10–P90, lighter for P5–P95. The
+                <b>blue tick</b> is the simulated P50.</li>
+            </ul>
+            <p>It's normal for the simulated P50 to sit <i>above</i> the most likely value, because ranges skew high and effort grows faster than size.</p>
+        - id: read-histogram
+          title: Distribution
+          body: |
+            <p>How often each outcome occurred across the simulation runs, with the bar heights as percentages of runs. A tall, narrow shape means
+            a confident estimate. A wide shape or a long tail to the right means a risky one. The dashed lines mark P50 and P80. If all inputs are
+            single values, you'll see a single bar: there is no uncertainty.</p>
+        - id: read-scurve
+          title: Confidence (S-curve)
+          body: |
+            <p>The same data shown cumulatively. <b>Read across</b> from a confidence level to find the value, or <b>read up</b> from a value
+            to find its confidence. For the <a href="#worked-example">worked example</a>: "for 80% confidence we need {{example:p80}} PM", and
+            "a {{example:p50}} PM budget gives only 50% confidence". Hover to read any point. A steep curve means little uncertainty;
+            a long, flat curve means a lot.</p>
+        - id: read-composition
+          title: Size composition
+          body: |
+            <p>Where the most-likely size comes from: <b>new code</b>, the <b>adapted</b> share of existing code, and <b>Holchin growth</b>.
+            A large growth slice means an early estimate that will probably grow: firm it up as the programme matures.</p>
+        - id: read-crosscheck
+          title: Size cross-check by basis
+          note: components
+          body: |
+            <p>The most-likely size from each basis (SLOC, requirements, use cases) before growth. The selected basis is shown solid.
+            <b>If the bases disagree by more than about 30–50%, investigate:</b> either an input is wrong or the SLOC-per-requirement or
+            SLOC-per-use-case rate doesn't suit this team.</p>
+        - id: read-multipliers
+          title: Effort multipliers
+          note: components
+          body: |
+            <p>Each driver's factor around 1.0: <b>red</b> bars add effort, <b>blue</b> bars reduce it. The combined factor (the product of
+            all of them) is shown in the card title and the header ("EM ×…"). A combined factor far from 1 deserves a second opinion.</p>
+        - id: read-table
+          title: Estimate table
+          body: |
+            <p>Every number behind the charts: the point estimates (low, likely, PERT, high) and the simulated percentiles (P10, P50, mean, P80, P90)
+            for size, effort, hours, cost and schedule. P80 is in bold as a typical commitment level.</p>
+        - id: read-warnings
+          title: Warnings
+          body: |
+            <p>Yellow notes above the results flag things that are probably mistakes:</p>
+            <ul>
+              <li><i>No size entered for the selected sizing basis</i>: the basis you chose has no data. Enter some, or change the basis.</li>
+              <li><i>Sizing basis '…' has no data, but other bases do</i>: you probably picked the wrong basis.</li>
+              <li><i>Existing requirements/use cases are ignored until Existing SLOC is entered</i>: reuse needs existing code.</li>
+            </ul>
+
+    - id: rollup
+      title: Groups and roll-ups
+      body: |
+        <p>A group adds up its components <b>simulation run by simulation run</b>, then works out percentiles of the total. As a result,
+        <b>a group's P80 is less than the sum of its children's P80s</b>: it's unlikely that every component overruns at once.
+        Schedule for a group is calculated from the group's total effort, not by adding the children's schedules.</p>
+        <p>How much components overrun together is set by <b>correlation</b> (Settings → Monte Carlo; {{setting:monte_carlo.correlation}} in this
+        project). At 0 they're independent and overruns largely cancel out, so group ranges look narrow. In reality components share causes
+        (the same requirements churn, the same team, the same immature platform), so 0.3–0.5 is more realistic. Growth always uses at least
+        {{model:GROWTH_MIN_CORRELATION}}, because it's a programme-wide effect.</p>
+
+    - id: holchin-growth
+      title: Holchin growth
+      body: |
+        <p>Barry Holchin's studies of defence software found that <b>code size grows from early estimates to delivery</b>, and
+        that the earlier the estimate, the more it grows: requirements get clarified, interfaces are discovered, error handling is added.
+        The estimator adds growth to new and adapted size according to the component's programme maturity, as a range. This project's values:</p>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>Maturity</th><th>New code growth (low / likely / high)</th><th>Adapted code growth</th></tr></thead>
+          <tbody>{{growth_table}}</tbody>
+        </table></div>
+        <div class="callout warn-c">The <b>built-in defaults are illustrative</b>, not Holchin's published tables or your organisation's
+        data. Replace them in Settings → Holchin growth with values from your own history.</div>
+
+    - id: settings
+      title: Settings and calibration
+      body: |
+        <p>Settings apply to the whole project and are saved inside its YAML file, so each estimate keeps the calibration it was made with.</p>
+        <pre>Effort (PM)       = A × KESLOC^(B + 0.01 × Σ scale factors)
+                              × language factor × Π driver multipliers × additional factor
+        Schedule (months) = C × PM^D
+        Cost              = PM × hours per PM × labour rate</pre>
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>A, B</td><td class="num">{{default:effort.A}}, {{default:effort.B}}</td><td>COCOMO II nominal values. B above 1 means bigger projects are less productive per line. Calibrate A (and B) from your own completed projects; see <a href="#validation">validating against actuals</a>.</td></tr>
+            <tr><td>C, D</td><td class="num">{{default:schedule.C}}, {{default:schedule.D}}</td><td>Schedule equation. With this project's D, doubling effort adds about {{schedule_doubling}} to the duration.</td></tr>
+            <tr><td>Hours per PM, rate</td><td class="num">{{default:hours_per_pm}}, {{default:labour_rate_per_hour}}</td><td>Used for hours and cost only. See <a href="#settings-hours">where {{default:hours_per_pm}} comes from and how to work out yours</a>.</td></tr>
+            <tr><td>Adaptation weights</td><td class="num">{{default:adaptation_weights.design}} / {{default:adaptation_weights.code}} / {{default:adaptation_weights.integration}}</td><td>DM / CM / IM weights; they normally sum to 1.</td></tr>
+            <tr><td>SLOC per requirement, per use case</td><td class="num">{{default:sizing.sloc_per_requirement}}, {{default:sizing.sloc_per_use_case}}</td><td>Conversion rates for those sizing bases. These vary a lot between teams, so use your own data.</td></tr>
+            <tr><td>Iterations, seed, correlation</td><td class="num">{{default:monte_carlo.iterations}}, {{default:monte_carlo.seed}}, {{default:monte_carlo.correlation}}</td><td>Simulation size, repeatability, and how much components overrun together.</td></tr>
+          </tbody>
+        </table>
+      sections:
+        - id: settings-hours
+          title: "Hours per person-month: where {{default:hours_per_pm}} comes from"
+          body: |
+            <p>A <b>person-month (PM)</b> is the unit of effort the model works in. The default of <b>{{default:hours_per_pm}} hours</b> is the
+            convention of the COCOMO family of models, which this tool's effort equation is based on. It dates from Barry Boehm's
+            <i>Software Engineering Economics</i> (1981). It's usually explained as about 19 productive working days of 8 hours: a typical month
+            once holidays, leave and sickness are taken out. The public COCOMO81 and NASA93 datasets in the <a href="#validation">validation
+            baseline</a> state it explicitly: <i>"one month = 152 hours and includes development and management hours"</i>.</p>
+            <p><b>What it affects:</b> only the <b>hours</b> and <b>cost</b> figures (cost = PM × hours per PM × labour rate). The effort equation
+            produces person-months directly, so changing this setting doesn't change any effort, schedule or size result.</p>
+            <h4>Working out your organisation's figure</h4>
+            <p>Use <b>productive hours per person per year ÷ 12</b>, where productive hours are the hours actually available for project work.</p>
+            <ol>
+              <li>Start with contracted hours a year: weeks × hours per week.</li>
+              <li>Subtract public holidays and annual leave.</li>
+              <li>Subtract typical sickness and other absence (your HR data, or about 5 days if you don't have it).</li>
+              <li>Decide what counts as project effort and stay consistent. COCOMO's convention <b>includes management</b> hours but not general
+                company overhead. If your actuals exclude something (training, company meetings, bid work), take it out here too.</li>
+              <li>Divide by 12 and round to a whole number.</li>
+            </ol>
+            <table>
+              <thead><tr><th>Step</th><th>UK example (37.5 h week)</th><th>US example (40 h week)</th></tr></thead>
+              <tbody>
+                <tr><td>Contracted hours a year</td><td class="num">52 × 37.5 = 1,950</td><td class="num">52 × 40 = 2,080</td></tr>
+                <tr><td>Holidays and leave</td><td class="num">(25 + 8) days × 7.5 = −247.5</td><td class="num">(10 + 15) days × 8 = −200</td></tr>
+                <tr><td>Sickness and other absence</td><td class="num">5 days × 7.5 = −37.5</td><td class="num">5 days × 8 = −40</td></tr>
+                <tr><td>Productive hours a year</td><td class="num">1,665</td><td class="num">1,840</td></tr>
+                <tr><td><b>Hours per person-month (÷ 12)</b></td><td class="num"><b>139</b></td><td class="num"><b>153</b></td></tr>
+              </tbody>
+            </table>
+            <p>The examples are illustrative: use your own contract, leave and absence figures. For comparison, the default
+            {{default:hours_per_pm}} × 12 = {{hours_per_year:default}} hours a year.</p>
+            <div class="callout"><b>Better still, measure it.</b> If you have timesheets, divide the hours booked to a completed project by the
+            number of person-months staffed on it. For example, 12 people for 18 months who booked 31,320 hours give 31,320 ÷ (12 × 18) =
+            <b>145</b> hours per person-month. That captures your real overheads, which a calculation from contracts can't.</div>
+            <div class="callout warn-c"><b>Keep the units consistent.</b> Set your figure in <b>Settings → General → Hours per person-month</b>
+            (this project currently uses {{setting:hours_per_pm}}). It's saved in each project file. If you record actuals in hours, convert them to
+            <code>actual_effort_pm</code> using <b>the same</b> figure. Leave the <code>model_validation_baseline.yaml</code> project at 152,
+            because its actual efforts were recorded in 152-hour months. Also note that the published COCOMO A and B values produce effort in
+            152-hour person-months. If you mean a different length of month, re-calibrate A on your own history
+            (<a href="#validation">validating against actuals</a>) rather than assume the published A still holds.</div>
+        - id: settings-drivers
+          title: Drivers, languages and scale factors
+          body: |
+            <p><b>Effort drivers</b> (Settings → Effort drivers) become drop-downs on every component. Add your own with options written as
+            <code>Name=factor</code> pairs. Nominal should be 1. Give a driver a <code>description</code> in the project YAML (or, for the
+            built-in drivers, in <code>holchin/help_content.yaml</code>) and it becomes the driver's tooltip.
+            <b>Languages</b> each have an effort factor relative to 1.0. <b>Scale factors</b> (YAML only, under <code>settings.scale_factors</code>)
+            add to the size exponent, as COCOMO II does.</p>
+            <p>Renaming a maturity level, language or driver in Settings updates every component that uses it.</p>
+
+    - id: validation
+      title: Validating against actuals
+      body: |
+        <p>Estimation isn't an exact science, so check the model against completed work.
+        <code>examples/model_validation_baseline.yaml</code> holds <b>{{validation:n}} completed projects</b> from the public COCOMO81 and NASA93
+        datasets, with their actual effort. Open it in the app to compare estimate and actual project by project, or run:</p>
+        <pre>python3 -m holchin.validate examples/model_validation_baseline.yaml [--csv results.csv]</pre>
+        <table>
+          <thead><tr><th>Measure</th><th>Meaning</th><th>Better</th></tr></thead>
+          <tbody>
+            <tr><td>MMRE</td><td>Mean of |estimate − actual| ÷ actual</td><td>Lower</td></tr>
+            <tr><td>MdMRE</td><td>Median of the same: less affected by a few wild projects</td><td>Lower</td></tr>
+            <tr><td>PRED(25)</td><td>Share of projects estimated within 25% of their actual</td><td>Higher</td></tr>
+            <tr><td>Bias</td><td>Typical estimate ÷ actual (geometric mean). Below 1 means the model under-estimates.</td><td>Close to 1</td></tr>
+          </tbody>
+        </table>
+        <p>On this baseline the uncalibrated COCOMO II settings under-estimate (bias {{validation:bias}}, about {{validation:under_pct}}% low),
+        {{validation:pred25}}% of projects land within 25%, and the median error is {{validation:mdmre}}%. The report also fits a
+        <b>local calibration</b> (here A = {{validation:fitted_A}}, B = {{validation:fitted_B}}) and tests it fairly, predicting each project from
+        all the others. The most useful validation is against <b>your own history</b>: add <code>actual_effort_pm</code> to your completed
+        components and run the same command on your file.</p>
+
+    - id: files
+      title: Files and YAML
+      body: |
+        <ul>
+          <li><b>Save</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes to the project file the server was started with. <b>Save as…</b> takes a path on the machine running the server.</li>
+          <li><b>Open…</b> takes a path on that machine (and Save writes back to it), or a file uploaded through the browser.</li>
+          <li><b>Download</b> gives you a YAML copy through the browser.</li>
+          <li>The file holds the <code>project</code> details, the <code>settings</code> and the <code>tree</code>. Ranges are written as
+            <code>{low: 1, likely: 2, high: 3}</code>. Unknown fields are kept, and missing fields are filled with defaults, so hand-edited files are fine.</li>
+          <li>All help text (these pages and every tooltip) lives in <code>holchin/help_content.yaml</code>.</li>
+        </ul>
+
+    - id: shortcuts
+      title: Keyboard shortcuts
+      body: |
+        <table>
+          <thead><tr><th>Key</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td><kbd>F1</kbd> or <kbd>?</kbd></td><td>Open this guide</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Undo / redo</td></tr>
+            <tr><td><kbd>↑</kbd> <kbd>↓</kbd> (in the tree)</td><td>Move selection (with <kbd>Shift</kbd> to extend it)</td></tr>
+            <tr><td><kbd>←</kbd> <kbd>→</kbd> (in the tree)</td><td>Collapse / expand</td></tr>
+            <tr><td><kbd>F2</kbd></td><td>Rename</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Delete</kbd></td><td>Duplicate / delete the selection</td></tr>
+            <tr><td><kbd>Enter</kbd> (in the tree)</td><td>Jump to the name field</td></tr>
+            <tr><td><kbd>Tab</kbd> to an <span class="info" aria-hidden="true">i</span> icon</td><td>Show its explanation (<kbd>Esc</kbd> hides it)</td></tr>
+          </tbody>
+        </table>
+
+    - id: field-reference
+      title: Field reference
+      body: |
+        <p>Every field on the component form, with its tooltip text, generated from the running estimator (including any drivers
+        defined in the open project's settings).</p>
+        <div class="tbl-wrap"><table id="fieldRef">
+          <thead><tr><th>Field</th><th>Type</th><th>Explanation</th></tr></thead>
+          <tbody><tr><td colspan="3" class="muted">Loading from the estimator…</td></tr></tbody>
+        </table></div>
+
+    - id: glossary
+      title: Glossary
+      body: |
+        <dl class="gloss">
+          <dt>SLOC / KSLOC</dt><dd>Source lines of code / thousands of them. Use one counting convention consistently.</dd>
+          <dt>ESLOC / KESLOC</dt><dd>Equivalent SLOC: new code plus the adapted share of existing code plus growth, expressed as if it were all new.</dd>
+          <dt>AAF</dt><dd>Adaptation adjustment factor: {{setting:adaptation_weights.design}} DM + {{setting:adaptation_weights.code}} CM + {{setting:adaptation_weights.integration}} IM, the share of existing code that counts towards size.</dd>
+          <dt>DM / CM / IM</dt><dd>Design modified, code modified, and integration & test modified, as percentages.</dd>
+          <dt>PM</dt><dd>Person-month: {{default:hours_per_pm}} hours of work by default (the COCOMO convention), including management. See
+            <a href="#settings-hours">how to work out your own figure</a>.</dd>
+          <dt>EM</dt><dd>Effort multiplier: a cost driver's factor. The product of all of them scales effort.</dd>
+          <dt>SF</dt><dd>Scale factor: adds to the size exponent (COCOMO II).</dd>
+          <dt>Three-point estimate</dt><dd>Low, most likely and high values for an uncertain input.</dd>
+          <dt>PERT mean</dt><dd>(low + 4 × likely + high) / 6: a quick weighted average of a three-point estimate.</dd>
+          <dt>Monte Carlo</dt><dd>Repeatedly sampling the input ranges to build up a distribution of outcomes.</dd>
+          <dt>P10 / P50 / P80 / P90</dt><dd>Percentiles: the value that this percentage of simulated outcomes fell at or below.</dd>
+          <dt>Holchin growth</dt><dd>Expected growth in size between an early estimate and delivery, larger the earlier the estimate.</dd>
+          <dt>Correlation</dt><dd>How much components tend to overrun together, from 0 (independent) to 1 (in lock-step).</dd>
+          <dt>MMRE, MdMRE, PRED(25), bias</dt><dd>Accuracy measures used in <a href="#validation">validation</a>.</dd>
+          <dt>SRR, SDR/SFR, PDR, CDR, TRR</dt><dd>System requirements, system design (functional), preliminary design, critical design and test readiness reviews: common programme milestones.</dd>
+        </dl>
+
+    - id: faq
+      title: FAQ
+      body: |
+        <h4>Why is the P50 higher than my "most likely" estimate?</h4>
+        <p>Ranges usually extend further above the most likely value than below it, and effort grows faster than size. Both push the
+        middle of the outcomes upwards. That's realistic, and it's why plans built on most-likely values tend to overrun.</p>
+        <h4>Why is the group P80 smaller than the sum of its children's P80s?</h4>
+        <p>Because the children rarely all overrun at once. See <a href="#rollup">groups and roll-ups</a>. Raise the correlation if your
+        components really do share risks.</p>
+        <h4>The low and high points are very far apart. Is that wrong?</h4>
+        <p>No. They're the extremes, with every input at its limit at the same moment. Look at P10–P90 for a realistic range.</p>
+        <h4>A component shows "No size entered for the selected sizing basis".</h4>
+        <p>The sizing basis is, say, Requirements, but no requirements are entered. Enter some, or change the basis to one that has data.</p>
+        <h4>Where did the "Modification of existing" fields go?</h4>
+        <p>They only appear once Existing SLOC is above 0. Values you entered before are kept, just ignored, until it is.</p>
+        <h4>How accurate is this?</h4>
+        <p>On the {{validation:n}}-project <a href="#validation">validation baseline</a>, the uncalibrated model estimated {{validation:pred25}}% of
+        projects within 25% of their actual effort, and tended to under-estimate. Calibrating to your own history improves this, and the
+        ranges exist precisely because a single number would be misleading.</p>
+        <h4>Can I add my own fields or drivers?</h4>
+        <p>Yes. Add custom attributes on any component, add drivers in Settings, or ask a developer to add a parameter (see the README's
+        "Adding parameters"). New parameters appear in the form, in the YAML and in the <a href="#field-reference">field reference</a>
+        automatically; their tooltip text goes in <code>holchin/help_content.yaml</code>.</p>

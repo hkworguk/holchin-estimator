@@ -73,6 +73,33 @@ async function settle() { await wait(50); for (let i = 0; i < 100 && (S.busy || 
       ok(+origSloc <= 0 || !modSec().hidden, 'restoring existing SLOC shows modification again');
       ok(document.querySelector('.field[data-key="existing_sloc"] .req') &&
         document.querySelector('.field[data-key="existing_requirements"] .opt'), 'required / optional label marks');
+      // help: info icons and tooltips
+      ok(['maturity', 'size_basis', 'existing_sloc', 'percent_design_modified', 'new_sloc', 'mult_complexity']
+        .every((k) => document.querySelector(`.field[data-key="${k}"] .info`)), 'info icons on tricky fields');
+      ok(document.querySelectorAll('.kpi .info').length >= 5, 'info icons on KPI tiles');
+      ok(document.querySelectorAll('.card h3 .info').length >= 6 && document.querySelectorAll('.card h3 .help-link').length >= 6,
+        'chart cards have tip + guide link');
+      ok(document.querySelectorAll('details.section summary .help-link').length >= 5, 'editor sections link to guide');
+      const tipEl = document.getElementById('tooltip');
+      const dmIcon = document.querySelector('.field[data-key="percent_design_modified"] .info');
+      dmIcon.focus();
+      ok(tipEl.classList.contains('show') && tipEl.textContent.includes('0.4 DM'), 'focusing an info icon shows its tooltip');
+      dmIcon.blur();
+      ok(!tipEl.classList.contains('show'), 'blur hides the tooltip');
+      const sec = dmIcon.closest('details');
+      const secIcon = document.querySelector('details.section[data-sec="General"] summary .info');
+      const wasOpen = secIcon.closest('details').open;
+      secIcon.click();
+      ok(secIcon.closest('details').open === wasOpen, 'clicking a section info icon does not collapse the section');
+      secIcon.blur();
+      // the guide is rendered from /api/help, so collect its section ids from there
+      const guide = (await (await fetch('/api/help')).json()).guide;
+      const ids = new Set();
+      const walkIds = (secs) => (secs || []).forEach((x) => { ids.add(x.id); walkIds(x.sections); });
+      walkIds(guide.sections);
+      const anchors = [...document.querySelectorAll('a[href^="help.html#"]')].map((a) => a.getAttribute('href').slice(10));
+      ok(anchors.length >= 10 && anchors.every((a) => ids.has(a)), `guide anchors resolve (${anchors.length} links)`);
+      ok(S.help && S.help.kpi && Object.keys(S.help.kpi).length >= 5, 'tooltips loaded from the help content');
       const f = document.querySelector('.field[data-key="new_sloc"]');
       const before = S.results[planner.id].points.likely.esloc;
       const lk = f.querySelector('input[data-k="likely"]');

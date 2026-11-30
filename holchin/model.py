@@ -42,6 +42,8 @@ import math
 import random
 import uuid
 
+from . import helpcontent
+
 # --------------------------------------------------------------------------- defaults
 
 DEFAULT_SETTINGS = {
@@ -90,6 +92,8 @@ DEFAULT_SETTINGS = {
     # Optional COCOMO II-style scale factors: each becomes a dropdown and its value is
     # added to the effort exponent as B + 0.01 * sum(SF). None by default.
     "scale_factors": {},
+    # The 'spread' button on three-point inputs: low = likely x low, high = likely x high.
+    "spread": {"low": 0.8, "high": 1.5},
     # Each multiplier becomes a dropdown in the "Effort adjustment" section.
     "multipliers": {
         "complexity": {"label": "Product complexity", "default": "Nominal",
@@ -109,6 +113,9 @@ DEFAULT_SETTINGS = {
     },
 }
 
+# Growth is a programme-wide risk, so it is always sampled with at least this correlation.
+GROWTH_MIN_CORRELATION = 0.5
+
 SIZE_BASES = {
     "sloc": "SLOC (new + adapted)",
     "requirements": "Requirements",
@@ -122,6 +129,9 @@ SIZE_BASES = {
 #   tri_percent (three-point percentage)
 # ``options_from`` names a settings list whose ``name`` fields populate a select.
 # ``required`` / ``optional`` only affect the label shown in the UI.
+# Help text is NOT kept here: the short line shown under a field (``help``) and its longer (i)
+# tooltip (``tip``) live in help_content.yaml under ``parameters.<key>`` - the single source for
+# all help text - and parameter_schema() attaches them.
 # ``requires: <key>`` makes a parameter conditional: it is hidden and disabled in the UI
 # and treated as zero by the model unless attribute <key> is > 0. Stored values are kept.
 BASE_PARAMETERS = [
@@ -131,16 +141,13 @@ BASE_PARAMETERS = [
     {"key": "language", "label": "Primary language", "type": "select", "section": "General",
      "options_from": "languages", "default": "C++"},
     {"key": "maturity", "label": "Programme maturity (Holchin growth)", "type": "select", "section": "General",
-     "options_from": "maturity", "default": "SRR",
-     "help": "Selects the code-growth range applied to new and adapted code."},
+     "options_from": "maturity", "default": "SRR"},
     {"key": "size_basis", "label": "Sizing basis", "type": "select", "section": "General",
-     "options": list(SIZE_BASES), "option_labels": SIZE_BASES, "default": "sloc",
-     "help": "Which measure drives ESLOC. Other bases are still shown as cross-checks."},
+     "options": list(SIZE_BASES), "option_labels": SIZE_BASES, "default": "sloc"},
 
     # -- Existing baseline
     {"key": "existing_sloc", "label": "Existing SLOC", "type": "int", "section": "Existing baseline",
-     "default": 0, "min": 0, "unit": "SLOC", "required": True,
-     "help": "Required for an existing baseline. Leave at 0 for all-new development."},
+     "default": 0, "min": 0, "unit": "SLOC", "required": True},
     {"key": "existing_requirements", "label": "Existing requirements", "type": "int",
      "section": "Existing baseline", "default": 0, "min": 0, "optional": True},
     {"key": "existing_use_cases", "label": "Existing use cases", "type": "int",
@@ -152,14 +159,11 @@ BASE_PARAMETERS = [
     {"key": "percent_use_cases_modified", "requires": "existing_sloc", "label": "Use cases modified", "type": "tri_percent",
      "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
     {"key": "percent_design_modified", "requires": "existing_sloc", "label": "Design modified (DM)", "type": "tri_percent",
-     "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0},
-     "help": "% of the existing design that must change."},
+     "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
     {"key": "percent_code_modified", "requires": "existing_sloc", "label": "Code modified (CM)", "type": "tri_percent",
-     "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0},
-     "help": "% of the existing code that must change."},
+     "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
     {"key": "percent_integration", "requires": "existing_sloc", "label": "Integration & test (IM)", "type": "tri_percent",
-     "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0},
-     "help": "% of the integration and test effort of new code needed to integrate the existing code."},
+     "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
 
     # -- New development
     {"key": "new_sloc", "label": "New SLOC", "type": "tri", "section": "New development",
@@ -171,14 +175,11 @@ BASE_PARAMETERS = [
 
     # -- Overrides
     {"key": "sloc_per_requirement", "label": "SLOC per requirement (override)", "type": "number",
-     "section": "Sizing overrides", "default": None, "min": 0,
-     "help": "Leave blank to use the project setting."},
+     "section": "Sizing overrides", "default": None, "min": 0},
     {"key": "sloc_per_use_case", "label": "SLOC per use case (override)", "type": "number",
-     "section": "Sizing overrides", "default": None, "min": 0,
-     "help": "Leave blank to use the project setting."},
+     "section": "Sizing overrides", "default": None, "min": 0},
     {"key": "extra_effort_factor", "label": "Additional effort factor", "type": "number",
-     "section": "Effort adjustment", "default": 1.0, "min": 0, "step": 0.05,
-     "help": "Free multiplier for anything not covered by the drivers above."},
+     "section": "Effort adjustment", "default": 1.0, "min": 0, "step": 0.05},
 ]
 
 
@@ -201,6 +202,16 @@ def merged_settings(settings: dict | None) -> dict:
     return out
 
 
+def _driver_tip(key: str, m: dict, kind: str, fmt, settings: dict) -> str:  # kind: multiplier | scale_factor
+    """Tooltip for an effort driver / scale factor: its description plus the rating table.
+    The description comes from the project's settings if given, else from help_content.yaml."""
+    ratings = ", ".join(f"{o} {fmt(v)}" for o, v in m.get("options", {}).items())
+    desc = m.get("description") or helpcontent.driver_description(key)
+    desc = helpcontent.render(desc, settings) if desc else None
+    kind_text = helpcontent.render(helpcontent.driver_kind(kind) or "", settings)
+    return "\n".join(x for x in (desc, kind_text, f"Ratings: {ratings}.") if x)
+
+
 def parameter_schema(settings: dict) -> list[dict]:
     """Full parameter list (base + effort multipliers) with options resolved."""
     params = []
@@ -208,6 +219,9 @@ def parameter_schema(settings: dict) -> list[dict]:
         p = dict(p)
         if p.get("options_from"):
             p["options"] = [x["name"] for x in settings.get(p["options_from"], [])]
+        for field, text in helpcontent.param_text(p["key"]).items():  # 'help' and 'tip'
+            if field in ("help", "tip") and text:
+                p[field] = helpcontent.render(text, settings)
         params.append(p)
     # multipliers are inserted before the free factor
     mults = []
@@ -216,14 +230,17 @@ def parameter_schema(settings: dict) -> list[dict]:
         mults.append({"key": f"mult_{key}", "label": m.get("label", key), "type": "select",
                       "section": "Effort adjustment", "options": opts,
                       "option_labels": {o: f"{o} (×{m['options'][o]:g})" for o in opts},
-                      "default": m.get("default", opts[0] if opts else None)})
+                      "default": m.get("default", opts[0] if opts else None),
+                      "tip": _driver_tip(key, m, "multiplier",
+                                         lambda v: f"×{v:g}", settings)})
     # scale factors add to the size exponent (COCOMO II style): B + 0.01 * sum(SF)
     for key, m in settings.get("scale_factors", {}).items():
         opts = list(m.get("options", {}))
         mults.append({"key": f"sf_{key}", "label": m.get("label", key) + " (exponent)", "type": "select",
                       "section": "Effort adjustment", "options": opts,
                       "option_labels": {o: f"{o} (+{m['options'][o]:g})" for o in opts},
-                      "default": m.get("default", opts[0] if opts else None)})
+                      "default": m.get("default", opts[0] if opts else None),
+                      "tip": _driver_tip(key, m, "scale_factor", lambda v: f"+{v:g}", settings)})
     idx = next(i for i, p in enumerate(params) if p["key"] == "extra_effort_factor")
     return params[:idx] + mults + params[idx:]
 
@@ -246,7 +263,7 @@ def default_attributes(settings: dict) -> dict:
 def new_project(name="New estimate") -> dict:
     s = merged_settings(None)
     return {
-        "project": {"name": name, "description": "", "version": 1},
+        "project": {"name": name, "version": 1},
         "settings": {},
         "tree": [
             {"id": new_id(), "type": "group", "name": "System", "expanded": True, "children": [
@@ -519,7 +536,8 @@ def simulate_component(node_id, attrs, settings, common):
             else:
                 # growth is a programme-level risk: fully tied to the common factor
                 u = _phi(a * zc + b * rng.gauss(0, 1)) if not k.startswith("growth") \
-                    else _phi(math.sqrt(max(rho, 0.5)) * zc + math.sqrt(1 - max(rho, 0.5)) * rng.gauss(0, 1))
+                    else _phi(math.sqrt(max(rho, GROWTH_MIN_CORRELATION)) * zc
+                              + math.sqrt(1 - max(rho, GROWTH_MIN_CORRELATION)) * rng.gauss(0, 1))
                 v[k] = tri_inv(u, t)
         r = model.evaluate(v)
         for m in out:

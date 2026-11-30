@@ -190,6 +190,7 @@ async function loadSchema() {
   S.schema = r.parameters;
   S.settings = r.settings;
   S.defaults = r.defaults;
+  S.help = r.help || {};
 }
 let estTimer = null,
   estCtl = null,
@@ -718,6 +719,7 @@ function renderMain() {
       </div>
     </div>
     ${multi}
+    ${isRoot && !projectHasSize() ? `<div class="welcome">${helpHtml('welcome')}</div>` : ''}
     <div id="warnings"></div>
     <div class="kpis" id="kpis"></div>
     <div class="split ${isComp ? '' : 'group-view'}">
@@ -797,7 +799,7 @@ function renderResults() {
     cards.push(card('Effort multipliers', `Language and cost drivers. Combined ×${(r.em ?? 1).toFixed(3)}.`, 'mults'));
   }
   cards.push(
-    `<div class="card wide"><h3>Estimate table</h3><p class="desc">Point estimates and Monte Carlo percentiles.</p><div class="table-scroll">${pointsTable(r)}</div></div>`
+    `<div class="card wide">${cardHead('Estimate table', 'table')}<p class="desc">Point estimates and Monte Carlo percentiles.</p><div class="table-scroll">${pointsTable(r)}</div></div>`
     );
   box.innerHTML = cards.join('');
   $$('[data-metric]', box).forEach((b) => b.addEventListener('click', () => { S.metric = b.dataset.metric;
@@ -815,10 +817,18 @@ function actualKpi(r, n) {
   return kpi('Actual effort' + scope, METRICS.effort_pm.fmt(a.effort_pm),
     `Most likely estimate ${fmtN(a.predicted_pm, 1)} PM · ${verdict}`);
 }
-const kpi = (l, v, s) =>
-  `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val">${esc(v)}</div><div class="sub">${esc(s)}</div></div>`;
+const kpi = (l, v, s) => {
+  const tip = (helpEntry('kpi', l.replace(/ \(.*\)$/, '')).tip) || helpEntry('kpi', l).tip;
+  return `<div class="kpi"><div class="lbl">${esc(l)}${infoIcon(tip, l)}</div><div class="val">${esc(v)}</div><div class="sub">${esc(s)}</div></div>`;
+};
+
+// Chart card with an (i) "how to read this" tip and a link to the guide section.
+function cardHead(title, key, extra = '') {
+  const { tip, anchor } = helpEntry('cards', key);
+  return `<h3>${esc(title)}${infoIcon(tip, 'How to read this chart')}${anchor ? helpLink(anchor, 'How to read this chart (user guide)') : ''}<span class="spacer"></span>${extra}</h3>`;
+}
 const card = (title, desc, chart, cls = '', extra = '') =>
-  `<div class="card ${cls}"><h3>${esc(title)}<span class="spacer"></span>${extra}</h3><p class="desc">${esc(desc)}</p><div class="chart" data-chart="${chart}"></div></div>`;
+  `<div class="card ${cls}">${cardHead(title, chart, extra)}<p class="desc">${esc(desc)}</p><div class="chart" data-chart="${chart}"></div></div>`;
 
 function pointsTable(r) {
   const rows = [
@@ -1228,8 +1238,48 @@ function hideTip() { $('#tooltip').classList.remove('show'); }
 document.addEventListener('mousemove', (e) => {
   const el = e.target.closest?.('[data-tip]');
   if (el) showTip(el.dataset.tip, e);
-  else if (!e.target.closest?.('.hit')) hideTip();
+  else if (!e.target.closest?.('.hit') && !document.activeElement?.matches?.('.info')) hideTip();
 });
+
+// ----------------------------------------------------------------------- help & info tooltips
+const HELP_PAGE = 'help.html';
+
+// Plain text (newlines allowed) -> safe tooltip HTML.
+const tipHtml = (text) => esc(text).replace(/\n/g, '<br>');
+
+// Focusable (i) icon: shows its tip on hover, keyboard focus, or click/tap.
+function infoIcon(text, label = 'More information') {
+  if (!text) return '';
+  return `<button type="button" class="info" data-tip="${esc(tipHtml(text))}" aria-label="${esc(label)}: ${esc(text)}">i</button>`;
+}
+
+// "?" link to a section of the user guide (opens in a new tab).
+function helpLink(anchor, label = 'Open the user guide') {
+  return `<a class="help-link" href="${HELP_PAGE}#${esc(anchor)}" target="_blank" rel="noopener" title="${esc(label)}" aria-label="${esc(label)}">?</a>`;
+}
+
+function showTipAt(el) {
+  const r = el.getBoundingClientRect();
+  showTip(el.dataset.tip, { clientX: r.left, clientY: r.bottom });
+}
+document.addEventListener('focusin', (e) => { if (e.target.matches?.('.info')) showTipAt(e.target); });
+document.addEventListener('focusout', (e) => { if (e.target.matches?.('.info')) hideTip(); });
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('.info');
+  if (!b) return;
+  e.preventDefault(); // don't toggle a <details> section when the icon sits in its <summary>
+  e.stopPropagation();
+  b.focus();
+  showTipAt(b);
+}, true);
+
+// All help text comes from the server (holchin/help_content.yaml, resolved against this project's
+// settings) - nothing is hard-coded here. Returns {tip, anchor} (either may be undefined).
+function helpEntry(group, key) {
+  return (S.help && S.help[group] && S.help[group][key]) || {};
+}
+// Trusted HTML snippet from the help content (ui.text.<key>.html).
+const helpHtml = (key) => helpEntry('text', key).html || '';
 
 // ======================================================================= component editor
 function renderEditor(n) {
@@ -1247,10 +1297,10 @@ function renderEditor(n) {
   let html = '';
   for (const [sec, params] of sections) {
     html +=
-      `<details class="section" data-sec="${esc(sec)}" ${openState[sec] ? 'open' : ''}><summary>${esc(sec)}<span class="count">${sectionSummary(sec, attrs)}</span></summary><div class="fields">` +
+      `<details class="section" data-sec="${esc(sec)}" ${openState[sec] ? 'open' : ''}><summary>${sectionTitle(sec)}<span class="count">${sectionSummary(sec, attrs)}</span></summary><div class="fields">` +
       params.map((p) => fieldHtml(p, attrs[p.key])).join('') + '</div></details>';
   }
-  html += `<details class="section" data-sec="Custom attributes" ${openState['Custom attributes'] ? 'open' : ''}><summary>Custom attributes<span class="count">${custom.length || ''}</span></summary><div class="fields">
+  html += `<details class="section" data-sec="Custom attributes" ${openState['Custom attributes'] ? 'open' : ''}><summary>${sectionTitle('Custom attributes')}<span class="count">${custom.length || ''}</span></summary><div class="fields">
     <div class="help" style="margin-top:-4px">Free-form fields saved with the component in the YAML file.</div>
     ${custom.map((k) => `<div class="custom-row" data-ckey="${esc(k)}"><input value="${esc(k)}" data-cname aria-label="Field name"><input value="${esc(typeof attrs[k] === 'object' ? JSON.stringify(attrs[k]) : attrs[k] ?? '')}" data-cval aria-label="Field value"><button data-cdel title="Remove field" aria-label="Remove field">✕</button></div>`).join('')}
     <div class="custom-row"><input id="newCKey" placeholder="field name"><input id="newCVal" placeholder="value"><button id="addCustom" title="Add field" aria-label="Add field">＋</button></div>
@@ -1282,8 +1332,9 @@ function renderEditor(n) {
       $('[data-spread]', f)?.addEventListener('click', () => {
         const lk = +inputs[1].value || 0;
         const pct = p.type === 'tri_percent';
-        inputs[0].value = round(Math.max(0, lk * 0.8));
-        inputs[2].value = round(pct ? Math.min(100, lk * 1.5) : lk * 1.5);
+        const sp = S.settings.spread;
+        inputs[0].value = round(Math.max(0, lk * sp.low));
+        inputs[2].value = round(pct ? Math.min(100, lk * sp.high) : lk * sp.high);
         upd();
       });
     } else {
@@ -1344,6 +1395,27 @@ function applyConditions(ed, attrs) {
   }
 }
 
+// True once any component has a size entered (used to show the welcome note on new projects).
+function projectHasSize() {
+  let any = false;
+  const likely = (v) => (v && typeof v === 'object' ? +v.likely || 0 : +v || 0);
+  forEachComponent((c) => {
+    const a = c.attributes || {};
+    if (likely(a.new_sloc) || likely(a.new_requirements) || likely(a.new_use_cases) || +a.existing_sloc > 0) any = true;
+  });
+  return any;
+}
+
+function settingsHead(key, label) {
+  const { tip, anchor } = helpEntry('settings', key);
+  return infoIcon(tip, label) + (anchor ? helpLink(anchor, `${label} (user guide)`) : '');
+}
+
+function sectionTitle(sec) {
+  const { tip, anchor } = helpEntry('sections', sec);
+  return `<span class="sec-title">${esc(sec)}${infoIcon(tip, sec)}${anchor ? helpLink(anchor, `${sec}: user guide`) : ''}</span>`;
+}
+
 function labelMark(p) {
   if (p.required) return ' <span class="req" title="Required">*</span>';
   if (p.optional) return ' <span class="opt">optional</span>';
@@ -1361,7 +1433,7 @@ function fieldHtml(p, val) {
     const bad = !(v.low <= v.likely && v.likely <= v.high) ? 'bad' : '';
     ctl = `<div class="tri">${['low', 'likely', 'high'].map((k) => `<div><div class="sub">${k === 'likely' ? 'Most likely' : k}</div><input type="number" min="0" ${max} step="any" data-k="${k}" class="${bad}" value="${esc(v[k])}" aria-label="${esc(p.label)} ${k}"></div>`).join('')}${triSvg(v)}</div>
       <div class="pert-note">${triNote(v, p)}</div>`;
-    return `<div class="field" data-key="${esc(p.key)}"><label class="lbl"><span>${esc(p.label)}${p.type === 'tri_percent' ? ' (%)' : unit ? ` (${esc(unit)})` : ''}${labelMark(p)}</span><button data-spread type="button" style="padding:0 6px;font-size:11px" title="Fill low/high from most likely (−20% / +50%)">spread</button></label>${ctl}${help}</div>`;
+    return `<div class="field" data-key="${esc(p.key)}"><label class="lbl"><span>${esc(p.label)}${p.type === 'tri_percent' ? ' (%)' : unit ? ` (${esc(unit)})` : ''}${labelMark(p)}${infoIcon(p.tip, p.label)}</span><button data-spread type="button" style="padding:0 6px;font-size:11px" title="${esc(helpEntry('text', 'spread_button').tip || '')}">spread</button></label>${ctl}${help}</div>`;
   }
   if (p.type === 'select') {
     const opts = (p.options || []).slice();
@@ -1378,7 +1450,7 @@ function fieldHtml(p, val) {
     ctl =
       `<div class="unit-wrap"><input type="number" ${attrs} value="${val ?? ''}" placeholder="${p.default === null ? 'default' : ''}" aria-label="${esc(p.label)}">${unit ? `<span class="unit">${esc(unit)}</span>` : ''}</div>`;
   }
-  return `<div class="field" data-key="${esc(p.key)}"><label class="lbl"><span>${esc(p.label)}${labelMark(p)}</span></label>${ctl}${help}</div>`;
+  return `<div class="field" data-key="${esc(p.key)}"><label class="lbl"><span>${esc(p.label)}${labelMark(p)}${infoIcon(p.tip, p.label)}</span></label>${ctl}${help}</div>`;
 }
 
 function triSvg(v) {
@@ -1518,11 +1590,12 @@ function settingsDialog() {
     yamlDirty = false;
   const num = (path, label, step = 'any') => {
     const v = path.split('.').reduce((o, k) => o?.[k], draft);
-    return `<div class="field"><label class="lbl">${label}</label><input type="number" step="${step}" data-path="${path}" value="${v ?? ''}"></div>`;
+    return `<div class="field"><label class="lbl"><span>${label}${infoIcon(helpEntry('settings', path).tip, label)}${helpEntry('settings', path).anchor ? helpLink(helpEntry('settings', path).anchor) : ''}</span></label><input type="number" step="${step}" data-path="${path}" value="${v ?? ''}"></div>`;
   };
   const body = () => {
     if (tab === 'general')
     return `
+      <p class="help">${helpHtml('settings_intro')}</p>
       <h4>Cost & effort</h4><div class="grid-form">
         <div class="field"><label class="lbl">Currency symbol</label><input data-path="currency" value="${esc(draft.currency)}"></div>
         ${num('labour_rate_per_hour', 'Labour rate per hour')}${num('hours_per_pm', 'Hours per person-month')}
@@ -1538,15 +1611,15 @@ function settingsDialog() {
         ${num('monte_carlo.iterations', 'Iterations', 1)}${num('monte_carlo.seed', 'Random seed', 1)}${num('monte_carlo.correlation', 'Correlation between components (0–1)')}</div>
       <p class="help">Correlation models common-cause risk: 0 treats components as independent (narrow roll-up), 1 makes them move together.</p>`;
     if (tab === 'maturity') return `<p class="help">Holchin growth: % growth from today's estimate to delivered size, by programme maturity. Applied separately to new and adapted code. <b>Defaults are illustrative — calibrate to your own growth data.</b></p>
-      <table class="edit"><thead><tr><th>Maturity</th><th colspan="3">New code growth % (low / likely / high)</th><th colspan="3">Adapted code growth % (low / likely / high)</th><th></th></tr></thead><tbody>
+      <table class="edit"><thead><tr><th>Maturity${settingsHead('maturity', 'Holchin growth')}</th><th colspan="3">New code growth % (low / likely / high)</th><th colspan="3">Adapted code growth % (low / likely / high)</th><th></th></tr></thead><tbody>
       ${draft.maturity.map((m, i) => `<tr data-i="${i}"><td><input data-f="name" value="${esc(m.name)}"></td>${['growth_new', 'growth_reused'].map((g) => ['low', 'likely', 'high'].map((k) => `<td><input type="number" step="any" data-g="${g}" data-k="${k}" value="${m[g]?.[k] ?? 0}"></td>`).join('')).join('')}<td><button data-del="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}
       </tbody></table><button id="addRow" style="margin-top:8px">＋ Add maturity level</button>`;
     if (tab === 'languages') return `<p class="help">The language effort factor multiplies effort (1.0 = baseline).</p>
-      <table class="edit"><thead><tr><th>Language</th><th>Effort factor</th><th></th></tr></thead><tbody>
+      <table class="edit"><thead><tr><th>Language${settingsHead('languages', 'Languages')}</th><th>Effort factor</th><th></th></tr></thead><tbody>
       ${draft.languages.map((l, i) => `<tr data-i="${i}"><td><input data-f="name" value="${esc(l.name)}"></td><td><input type="number" step="any" data-f="effort_factor" value="${l.effort_factor}"></td><td><button data-del="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}
       </tbody></table><button id="addRow" style="margin-top:8px">＋ Add language</button>`;
     if (tab === 'mults') return `<p class="help">Each driver appears as a dropdown under <b>Effort adjustment</b> on every component and multiplies effort. Options are <span class="mono">Name=factor</span>, comma-separated.</p>
-      <table class="edit"><thead><tr><th style="width:16%">Key</th><th style="width:22%">Label</th><th style="width:14%">Default</th><th>Options</th><th></th></tr></thead><tbody>
+      <table class="edit"><thead><tr><th style="width:16%">Key${settingsHead('mults', 'Effort drivers')}</th><th style="width:22%">Label</th><th style="width:14%">Default</th><th>Options</th><th></th></tr></thead><tbody>
       ${multRows.map((r, i) => `<tr data-i="${i}"><td><input class="mono" data-f="key" value="${esc(r.key)}"></td><td><input data-f="label" value="${esc(r.label)}"></td><td><input data-f="default" value="${esc(r.default)}"></td><td><input class="mono" data-f="options" value="${esc(r.options)}"></td><td><button data-del="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}
       </tbody></table><button id="addRow" style="margin-top:8px">＋ Add effort driver</button>`;
     return `<p class="help">Edit the <span class="mono">settings:</span> block directly. Other keys in this text are ignored.</p><textarea class="yaml" id="yamlBox" spellcheck="false">${esc(yamlText ?? 'loading…')}</textarea>`;
@@ -1721,6 +1794,12 @@ function initChrome() {
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const inField = e.target.matches('input,textarea,select');
+    if (e.key === 'F1' || (e.key === '?' && !inField && !mod)) {
+      e.preventDefault();
+      window.open(HELP_PAGE, '_blank', 'noopener');
+      return;
+    }
+    if (e.key === 'Escape') hideTip();
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault();
       S.file ? doSave() : saveAsDialog(); } else if (mod && !inField && e.key.toLowerCase() === 'z') { e
         .preventDefault();
