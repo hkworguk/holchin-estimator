@@ -1705,14 +1705,7 @@ function initChrome() {
     else if (a === 'undo') undo();
     else if (a === 'redo') redo();
     else if (a === 'settings') settingsDialog();
-    else if (a === 'theme') {
-      const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ?
-        'dark' : 'light');
-      const next = cur === 'dark' ? 'light' : 'dark';
-      document.documentElement.dataset.theme = next;
-      try { localStorage.setItem('holchin-theme', next); } catch (_) { /* ignore */ }
-      drawCharts();
-    } else if (a === 'add-group') addNode('group');
+    else if (a === 'add-group') addNode('group');
     else if (a === 'add-component') addNode('component');
     else if (a === 'expand-all') setAllExpanded(true);
     else if (a === 'collapse-all') setAllExpanded(false);
@@ -1767,9 +1760,38 @@ function initChrome() {
   chartObserver.observe($('#main'));
 }
 
+// ======================================================================= theme
+// 'light' / 'dark' set data-theme on <html>; 'system' removes it so the CSS
+// prefers-color-scheme media query follows the OS (and updates live when the OS changes).
+function getThemeMode() {
+  try {
+    const t = localStorage.getItem('holchin-theme');
+    return t === 'light' || t === 'dark' ? t : 'system';
+  } catch (_) { return 'system'; }
+}
+
+function setThemeMode(mode) {
+  const root = document.documentElement;
+  if (mode === 'light' || mode === 'dark') root.dataset.theme = mode;
+  else { delete root.dataset.theme; mode = 'system'; }
+  try { localStorage.setItem('holchin-theme', mode); } catch (_) { /* ignore */ }
+  $$('[data-theme-mode]').forEach((b) => {
+    const on = b.dataset.themeMode === mode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+  });
+}
+
+function initTheme() {
+  setThemeMode(getThemeMode());
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-theme-mode]');
+    if (b) setThemeMode(b.dataset.themeMode);
+  });
+}
+
 (async function init() {
-  try { const t = localStorage.getItem('holchin-theme'); if (t) document.documentElement.dataset.theme =
-    t; } catch (_) { /* ignore */ }
+  initTheme();
   initChrome();
   initTree();
   try {

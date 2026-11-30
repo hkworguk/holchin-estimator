@@ -162,34 +162,6 @@ tree:
               mult_platform_volatility: Nominal
               mult_process_maturity: Level 3
               extra_effort_factor: 1
-      - id: 07179f1cd0
-        type: component
-        name: Telemetry processing
-        attributes:
-          description: ""
-          owner: ""
-          language: C++
-          maturity: PDR
-          size_basis: sloc
-          existing_sloc: 120000
-          existing_requirements: 0
-          existing_use_cases: 0
-          percent_design_modified: {low: 2, likely: 5, high: 10}
-          percent_code_modified: {low: 5, likely: 8, high: 15}
-          percent_integration: {low: 20, likely: 30, high: 50}
-          percent_requirements_modified: {low: 0, likely: 0, high: 0}
-          percent_use_cases_modified: {low: 0, likely: 0, high: 0}
-          new_sloc: {low: 6000, likely: 9000, high: 14000}
-          new_requirements: {low: 0, likely: 0, high: 0}
-          new_use_cases: {low: 0, likely: 0, high: 0}
-          sloc_per_requirement: null
-          sloc_per_use_case: null
-          mult_complexity: Nominal
-          mult_reliability: High
-          mult_team_capability: Nominal
-          mult_platform_volatility: Nominal
-          mult_process_maturity: Level 3
-          extra_effort_factor: 1
       - id: 65e54068fa
         type: component
         name: Archive & Reporting
@@ -215,6 +187,34 @@ tree:
           mult_complexity: Nominal
           mult_reliability: Nominal
           mult_team_capability: High
+          mult_platform_volatility: Nominal
+          mult_process_maturity: Level 3
+          extra_effort_factor: 1
+      - id: 07179f1cd0
+        type: component
+        name: Telemetry processing
+        attributes:
+          description: ""
+          owner: ""
+          language: C++
+          maturity: PDR
+          size_basis: sloc
+          existing_sloc: 120000
+          existing_requirements: 0
+          existing_use_cases: 0
+          percent_design_modified: {low: 2, likely: 5, high: 10}
+          percent_code_modified: {low: 5, likely: 8, high: 15}
+          percent_integration: {low: 20, likely: 30, high: 50}
+          percent_requirements_modified: {low: 0, likely: 0, high: 0}
+          percent_use_cases_modified: {low: 0, likely: 0, high: 0}
+          new_sloc: {low: 6000, likely: 9000, high: 14000}
+          new_requirements: {low: 0, likely: 0, high: 0}
+          new_use_cases: {low: 0, likely: 0, high: 0}
+          sloc_per_requirement: null
+          sloc_per_use_case: null
+          mult_complexity: Nominal
+          mult_reliability: High
+          mult_team_capability: Nominal
           mult_platform_volatility: Nominal
           mult_process_maturity: Level 3
           extra_effort_factor: 1

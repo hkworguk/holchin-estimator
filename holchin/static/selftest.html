@@ -165,6 +165,20 @@ async function settle() { await wait(50); for (let i = 0; i < 100 && (S.busy || 
       setAllExpanded(false);
       ok(document.querySelectorAll('#tree .row').length === 1 + S.project.tree.length, 'collapse all');
       setAllExpanded(true);
+      // theme: light / dark / system (restore the viewer's own choice afterwards)
+      const savedTheme = getThemeMode();
+      const bg = () => getComputedStyle(document.body).backgroundColor;
+      const LIGHT_BG = 'rgb(244, 243, 240)', DARK_BG = 'rgb(18, 18, 17)';
+      setThemeMode('light');
+      ok(document.documentElement.dataset.theme === 'light' && bg() === LIGHT_BG, 'light theme applied');
+      setThemeMode('dark');
+      ok(document.documentElement.dataset.theme === 'dark' && bg() === DARK_BG, 'dark theme applied');
+      ok(getThemeMode() === 'dark', 'theme choice remembered');
+      setThemeMode('system');
+      const osDark = matchMedia('(prefers-color-scheme: dark)').matches;
+      ok(!('theme' in document.documentElement.dataset) && bg() === (osDark ? DARK_BG : LIGHT_BG),
+        'system theme follows OS (' + (osDark ? 'dark' : 'light') + ')');
+      setThemeMode(savedTheme);
     } catch (e) { LOG.push('EXCEPTION ' + e.stack); }
     const fails = LOG.filter((l) => !l.startsWith('PASS')).length;
     document.getElementById('out').textContent = (fails ? fails + ' PROBLEMS\n\n' : 'ALL PASSED\n\n') + LOG.join(
