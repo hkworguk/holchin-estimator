@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, helpcontent, model, yamlio
+from . import helpcontent, model, yamlio
 
 STATIC = Path(__file__).parent / "static"
 log = logging.getLogger("holchin")
@@ -90,7 +90,7 @@ def _error(status: int, exc: Exception) -> JSON:
 def create_app(path: str | None = None) -> FastAPI:
     """Build the FastAPI app for a project file (created on first save if it doesn't exist)."""
     state = ProjectState(path)
-    app = FastAPI(title="Holchin Estimator API", version=__version__, default_response_class=JSON,
+    app = FastAPI(title="Holchin Estimator API", default_response_class=JSON,
                   docs_url=None, redoc_url=None, openapi_url=None)  # no API docs pages or schema
     app.state.project = state
 
