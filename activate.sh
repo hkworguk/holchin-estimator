@@ -12,6 +12,13 @@ _holchin_setup() {
     if ! command -v "$py" >/dev/null 2>&1; then
         echo "error: $py not found (set PYTHON=/path/to/python3)" >&2; return 1
     fi
+    # Resolve to an absolute path now: once the venv is activated, 'python3' means the venv's Python.
+    py="$(command -v "$py")"
+    if [ "$py" = "$venv/bin/python3" ] || [ "$py" = "$venv/bin/python" ]; then
+        # already inside this venv (sourced twice): find the interpreter the venv was built from
+        py="$(sed -n 's/^executable = //p' "$venv/pyvenv.cfg" 2>/dev/null)"
+        [ -x "$py" ] || py="/usr/bin/python3"
+    fi
 
     if [ ! -x "$venv/bin/python" ]; then
         echo "Creating virtualenv in $venv ..."
@@ -29,13 +36,20 @@ _holchin_setup() {
 
     # Only install when requirements.txt lists real packages (ignores comments/blank lines).
     if [ -f "$dir/requirements.txt" ] && grep -qvE '^[[:space:]]*(#|$)' "$dir/requirements.txt"; then
-        if ! python -m pip --version >/dev/null 2>&1; then
-            echo "error: requirements.txt lists packages but pip is unavailable in the venv." >&2
+        if python -m pip --version >/dev/null 2>&1; then
+            python -m pip install --quiet -r "$dir/requirements.txt" || { echo "error: pip install failed" >&2; return 1; }
+        elif "$py" -m pip --version >/dev/null 2>&1; then
+            # The venv has no pip (python3-venv / ensurepip not installed): use the system pip to
+            # install into the venv. Needs pip >= 22.3 for --python.
+            "$py" -m pip --python "$venv/bin/python" install --quiet -r "$dir/requirements.txt" || {
+                echo "error: installing requirements with the system pip failed." >&2
+                echo "       Install python3-venv (e.g. sudo apt install python3-venv), then: rm -rf .venv; source ./activate.sh" >&2
+                return 1; }
+        else
+            echo "error: requirements.txt lists packages but no pip is available." >&2
             echo "       Install it with: sudo apt install python3-venv  (then: rm -rf .venv; source ./activate.sh)" >&2
             return 1
         fi
-        python -m pip install --quiet --upgrade pip
-        python -m pip install --quiet -r "$dir/requirements.txt" || { echo "error: pip install failed" >&2; return 1; }
         echo "Installed requirements.txt"
     else
         echo "No third-party requirements to install (standard library only)."

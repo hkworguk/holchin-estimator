@@ -5,7 +5,9 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-if [ ! -x .venv/bin/python ]; then
+# Set up the venv if it's missing, or if its dependencies aren't installed yet (e.g. after a new
+# package was added to requirements.txt).
+if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c "import yaml" >/dev/null 2>&1; then
     # shellcheck disable=SC1091
     source ./activate.sh
 fi

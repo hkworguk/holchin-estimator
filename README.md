@@ -1,16 +1,20 @@
 # Holchin Estimator
 
-A software estimation tool with an interactive web UI. It is written in pure Python
-(3.9+) using only the standard library, with no third-party packages. The UI is plain
-HTML/CSS/JS with hand-drawn SVG charts and no CDN downloads, so it works offline.
+A software estimation tool with an interactive web UI. It is written in Python (3.9+),
+with a small set of well-supported third-party packages listed in `requirements.txt`
+(currently PyYAML). The UI is plain HTML/CSS/JS with hand-drawn SVG charts and no CDN
+downloads, so it works offline.
 
 ```bash
-source ./activate.sh     # creates .venv and installs requirements.txt (currently nothing to install)
-./run.sh                 # launches with examples/sample.yaml; sets up .venv automatically if missing
+source ./activate.sh     # creates .venv and installs requirements.txt
+./run.sh                 # launches with examples/sample.yaml; sets up .venv / installs packages if missing
 ./run.sh my_project.yaml --port 9000 --no-browser
 ```
 
-Or, without the scripts:
+If your Python has no `venv` pip (Debian/Ubuntu without `python3-venv`), `activate.sh` installs
+the requirements into `.venv` with the system pip instead (`pip --python`, pip 22.3 or later).
+
+Or, without the scripts (install `requirements.txt` first):
 
 ```bash
 python3 -m holchin examples/sample.yaml          # opens http://127.0.0.1:8765/
@@ -222,7 +226,7 @@ fields you care about.
 
 ```
 holchin/model.py     parameter registry, defaults, estimation and Monte Carlo
-holchin/yamlio.py    dependency-free YAML reader/writer
+holchin/yamlio.py    YAML load/dump (thin wrapper over PyYAML: safe loader, house output style)
 holchin/server.py    http.server JSON API + static files
 holchin/validate.py  estimate-vs-actual accuracy report and local calibration
 holchin/help_content.yaml  ALL help text: tooltips, field help, driver descriptions, user guide

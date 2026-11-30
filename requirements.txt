@@ -1,2 +1,2 @@
-# Holchin Estimator uses only the Python standard library (Python 3.9+).
-# Add any future dependencies below; activate.sh installs this file into .venv.
+# Holchin Estimator runtime dependencies (Python 3.9+). activate.sh installs these into .venv.
+PyYAML>=6.0.2,<7      # YAML project and help files (safe loader; uses the C parser when available)
