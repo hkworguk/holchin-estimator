@@ -603,3 +603,77 @@ def test_static_files_outside_the_folder_are_refused(api, path):
 def test_api_docs_are_switched_off(api, path):
     # FastAPI's docs pages would load Swagger UI from the internet; the tool must work offline
     assert api.call(path)[0] == 404
+
+
+# --------------------------------------------------------------------------- assumptions
+
+def _with_links(*links, assumptions=None):
+    c1, c2 = comp("c1"), comp("c2")
+    for c, ids in zip((c1, c2), links):
+        c["assumptions"] = ids
+    g = group("g", c1, c2)
+    g["assumptions"] = ["A-001"]  # groups can't hold links
+    p = {"tree": [g]}
+    if assumptions is not None:
+        p["assumptions"] = assumptions
+    return model.normalise_project(p)
+
+
+def test_assumptions_register_is_normalised():
+    p = _with_links(assumptions=[
+        "A bare statement",                                    # string -> statement, gets the next free id
+        {"id": "A-001", "statement": " ICD frozen ", "status": "Validated", "owner": "Jo"},
+        {"id": "A-001", "statement": "duplicate id"},          # duplicate -> renumbered
+        {"statement": "", "category": "  ", "impact": "High"},  # blank optional fields dropped
+        42,                                                    # junk ignored
+    ])
+    reg = p["assumptions"]
+    assert [a["id"] for a in reg] == ["A-002", "A-001", "A-003", "A-004"]
+    assert reg[0] == {"id": "A-002", "statement": "A bare statement", "status": "Open", "impact": "Medium"}
+    assert reg[1] == {"id": "A-001", "statement": "ICD frozen", "status": "Validated", "impact": "Medium", "owner": "Jo"}
+    assert reg[3] == {"id": "A-004", "statement": "", "status": "Open", "impact": "High"}
+
+
+def test_assumption_links_keep_only_known_ids():
+    p = _with_links(["A-001", "A-001", "A-999", "A-002"], [],
+                    assumptions=[{"id": "A-001", "statement": "x"}, {"id": "A-002", "statement": "y"}])
+    g = p["tree"][0]
+    assert "assumptions" not in g                                 # groups never hold links
+    assert g["children"][0]["assumptions"] == ["A-001", "A-002"]  # de-duplicated, unknown id dropped
+    assert "assumptions" not in g["children"][1]                  # empty list removed
+
+
+def test_projects_without_assumptions_stay_tidy():
+    p = _with_links(["A-001"], assumptions=[])
+    assert "assumptions" not in p and "assumptions" not in p["tree"][0]["children"][0]
+    assert "assumptions" not in server.to_yaml(p)
+
+
+def test_assumptions_round_trip_through_yaml():
+    p = _with_links(["A-001", "A-002"], ["A-002"], assumptions=[
+        {"id": "A-001", "statement": "RTOS reused: unchanged", "category": "Reuse", "status": "Open", "impact": "High",
+         "impact_notes": "+15k SLOC"},
+        {"id": "A-002", "statement": "ICD frozen by PDR", "status": "Invalidated", "impact": "Low"}])
+    text = server.to_yaml(p)
+    assert text.index("\ntree:") < text.index("\nassumptions:")
+    back = model.normalise_project(yamlio.load(text))
+    assert back["assumptions"] == p["assumptions"]
+    assert [c.get("assumptions") for c in back["tree"][0]["children"]] == [["A-001", "A-002"], ["A-002"]]
+
+
+def test_assumptions_do_not_change_the_estimate():
+    plain = estimate(group("g", comp("c1", **sized())))
+    linked = group("g", comp("c1", **sized()))
+    linked["children"][0]["assumptions"] = ["A-001"]
+    with_asm = model.estimate({"settings": {"monte_carlo": {"iterations": 300}}, "tree": [linked],
+                               "assumptions": [{"id": "A-001", "statement": "x"}]})["results"]
+    assert with_asm["c1"]["mc"]["effort_pm"]["stats"] == plain["c1"]["mc"]["effort_pm"]["stats"]
+
+
+def test_assumption_picklists_are_settings():
+    s = model.merged_settings({"assumptions": {"impacts": ["Minor", "Major"]}})
+    assert s["assumptions"]["impacts"] == ["Minor", "Major"]
+    assert s["assumptions"]["statuses"][0] == "Open"  # other lists keep their defaults
+    p = model.normalise_project({"settings": {"assumptions": {"impacts": ["Minor", "Major"]}},
+                                 "assumptions": ["x"], "tree": []})
+    assert p["assumptions"][0]["impact"] == "Major"   # default is the 2nd impact (the middle of the default 3)

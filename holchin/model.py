@@ -39,6 +39,7 @@ import copy
 import hashlib
 import json
 import math
+import re
 import uuid
 
 import numpy as np
@@ -191,6 +192,14 @@ DEFAULT_SETTINGS = {
     "scale_factors": {},
     # The 'spread' button on three-point inputs: low = likely x low, high = likely x high.
     "spread": {"low": 0.8, "high": 1.5},
+    # Assumptions register: picklists for its fields (the first status/impact is the default for a new one).
+    # Categories are suggestions only; any text is allowed.
+    "assumptions": {
+        "statuses": ["Open", "Validated", "Invalidated", "Retired"],
+        "impacts": ["Low", "Medium", "High"],
+        "categories": ["Scope", "Requirements", "Reuse", "Technical", "Interfaces", "Staffing", "Schedule",
+                       "Customer", "Tools & environment"],
+    },
     # Safety / certification standards. Each component may list any number of {standard, level,
     # supplements}. A level's effort factor is three-point (sampled, so higher levels widen the range).
     # Several standards on one component share most activities, so: combined = largest factor x
@@ -473,7 +482,65 @@ def normalise_project(data: dict) -> dict:
         return out
 
     data["tree"] = walk(data["tree"])
+    _normalise_assumptions(data, s)
     return data
+
+
+ASSUMPTION_FIELDS = ("id", "statement", "category", "status", "impact", "impact_notes")
+
+
+def _next_assumption_id(taken: set) -> str:
+    """Next free "A-nnn" id, one past the highest number already used."""
+    nums = [int(m[1]) for t in taken if (m := re.fullmatch(r"A-(\d+)", t))]
+    n = max(nums, default=0) + 1
+    while f"A-{n:03d}" in taken:
+        n += 1
+    return f"A-{n:03d}"
+
+
+def _normalise_assumptions(data: dict, settings: dict) -> None:
+    """Project-level assumptions register, and the ids each component links to.
+
+    data["assumptions"] is a list of {id, statement, category, status, impact, impact_notes}; a bare
+    string is taken as a statement. Components hold only ids (node["assumptions"]); links to ids not
+    in the register are dropped. Empty lists are removed so projects without assumptions stay tidy."""
+    opts = settings.get("assumptions") or {}
+    statuses, impacts = opts.get("statuses") or ["Open"], opts.get("impacts") or ["Medium"]
+    register, ids = [], set()
+    for a in data.get("assumptions") or []:
+        if isinstance(a, str):
+            a = {"statement": a}
+        if not isinstance(a, dict):
+            continue
+        aid = str(a.get("id") or "").strip()
+        if not aid or aid in ids:
+            aid = _next_assumption_id(ids | {str(x.get("id")) for x in data["assumptions"] if isinstance(x, dict)})
+        ids.add(aid)
+        out = {"id": aid, "statement": str(a.get("statement") or "").strip()}
+        for k in ("category", "impact_notes"):
+            if str(a.get(k) or "").strip():
+                out[k] = str(a[k]).strip()
+        out["status"] = str(a.get("status") or statuses[0])
+        out["impact"] = str(a.get("impact") or impacts[min(1, len(impacts) - 1)])
+        out.update({k: v for k, v in a.items() if k not in ASSUMPTION_FIELDS})  # keep any extra fields
+        register.append(out)
+    order = {"id": 0, "statement": 1, "category": 2, "status": 3, "impact": 4, "impact_notes": 5}
+    register = [dict(sorted(a.items(), key=lambda kv: order.get(kv[0], 9))) for a in register]
+    if register:
+        data["assumptions"] = register
+    else:
+        data.pop("assumptions", None)
+
+    def walk(nodes):
+        for n in nodes:
+            links = n.pop("assumptions", None)
+            if n["type"] == "group":
+                walk(n["children"])
+            elif isinstance(links, list):
+                kept = list(dict.fromkeys(str(x) for x in links if str(x) in ids))
+                if kept:
+                    n["assumptions"] = kept
+    walk(data["tree"])
 
 
 # --------------------------------------------------------------------------- numeric helpers

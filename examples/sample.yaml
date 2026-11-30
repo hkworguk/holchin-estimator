@@ -327,6 +327,7 @@ tree:
               direct_effort_pm: {low: 0, likely: 0, high: 0}
               effort_activity: Certification & liaison
               existing_certification: Certified at this level or higher
+            assumptions: [A-001, A-002, A-005, A-012]
           - id: 83eed9247b
             type: component
             name: Planning UI
@@ -359,6 +360,7 @@ tree:
               direct_effort_pm: {low: 0, likely: 0, high: 0}
               effort_activity: Certification & liaison
               existing_certification: Certified at this level or higher
+            assumptions: [A-002, A-003, A-012]
       - id: 23cb75214f
         type: group
         name: Common Services
@@ -396,6 +398,7 @@ tree:
               direct_effort_pm: {low: 0, likely: 0, high: 0}
               effort_activity: Certification & liaison
               existing_certification: Certified at this level or higher
+            assumptions: [A-004, A-005, A-006, A-012]
           - id: 65e54068fa
             type: component
             name: Archive & Reporting
@@ -428,6 +431,7 @@ tree:
               direct_effort_pm: {low: 0, likely: 0, high: 0}
               effort_activity: Certification & liaison
               existing_certification: Certified at this level or higher
+            assumptions: [A-004, A-005, A-007, A-012]
   - id: 3df67e4f2c
     type: group
     name: Space Segmant
@@ -468,6 +472,7 @@ tree:
           direct_effort_pm: {low: 0, likely: 0, high: 0}
           effort_activity: Certification & liaison
           existing_certification: Certified at this level or higher
+        assumptions: [A-008, A-009, A-012]
       - id: f74c120105
         type: component
         name: Payload Interface
@@ -503,6 +508,7 @@ tree:
           direct_effort_pm: {low: 0, likely: 0, high: 0}
           effort_activity: Certification & liaison
           existing_certification: Certified at this level or higher
+        assumptions: [A-004, A-009, A-010, A-012]
       - id: dd9ce92c82
         type: component
         name: FPGA Firmware
@@ -538,3 +544,85 @@ tree:
           direct_effort_pm: {low: 0, likely: 0, high: 0}
           effort_activity: Certification & liaison
           existing_certification: Certified at this level or higher
+        assumptions: [A-009, A-011]
+assumptions:
+  - id: A-001
+    statement: Planner Core's existing 85k SLOC Java baseline builds and passes its regression suite on the new platform without
+      major rework.
+    category: Reuse
+    status: Open
+    impact: High
+    impact_notes: If not, raise Code modified from 25% to ~50% and Integration & test to 90%.
+  - id: A-002
+    statement: The optimiser's requirements are baselined at SRR and grow by no more than the SRR Holchin allowance.
+    category: Requirements
+    status: Open
+    impact: Medium
+    impact_notes: Further growth adds new SLOC to Planner Core and screens to Planning UI.
+  - id: A-003
+    statement: Planning UI is a browser application on the customer's existing web framework; no native desktop client is
+      needed.
+    category: Technical
+    status: Validated
+    impact: Medium
+    impact_notes: A native client would roughly double Planning UI's new code.
+  - id: A-004
+    statement: The ground/space telemetry ICD is frozen at PDR and stays CCSDS-compliant.
+    category: Interfaces
+    status: Open
+    impact: High
+    impact_notes: Post-PDR ICD changes would ripple through Telemetry Processing, Archive & Reporting and Payload Interface.
+  - id: A-005
+    statement: The customer supplies a representative spacecraft simulator for integration testing by CDR.
+    category: Customer
+    status: Invalidated
+    impact: High
+    impact_notes: The customer has withdrawn the simulator. Building one adds a new component of about 15–25k SLOC and lengthens
+      integration.
+  - id: A-006
+    statement: Telemetry Processing reuses the previous mission's C++ decommutation library with only configuration changes.
+    category: Reuse
+    status: Open
+    impact: Medium
+    impact_notes: Code changes beyond configuration would push Code modified above 30%.
+  - id: A-007
+    statement: Archive & Reporting uses a COTS time-series database. Only the ingest and report layers are new code.
+    category: Technical
+    status: Validated
+    impact: Low
+  - id: A-008
+    statement: The Guidance & Control team has completed at least one ECSS category B software development before.
+    category: Staffing
+    status: Open
+    impact: Medium
+    impact_notes: An inexperienced team would move Team capability to Low and add learning-curve effort.
+  - id: A-009
+    statement: Flight hardware engineering models are available to software by CDR for hardware-in-the-loop testing.
+    category: Schedule
+    status: Open
+    impact: High
+    impact_notes: Late hardware delays Guidance & Control, Payload Interface and FPGA verification and pushes out the schedule.
+  - id: A-010
+    statement: Payload Interface supports one payload with a fixed command set; reconfiguration in orbit is out of scope.
+    category: Scope
+    status: Open
+    impact: Medium
+    impact_notes: Support for in-orbit reconfiguration would add new code and raise complexity.
+  - id: A-011
+    statement: Qualified tools (DO-330) are available off the shelf for FPGA model-based design and formal methods.
+    category: Tools & environment
+    status: Open
+    impact: High
+    impact_notes: Qualifying the tools in-house adds several person-months of certification effort.
+  - id: A-012
+    statement: The core software team stays at about the same size and membership throughout development.
+    category: Staffing
+    status: Open
+    impact: Medium
+    impact_notes: High turnover lowers Team capability and adds hand-over effort across all components.
+  - id: A-013
+    statement: An earlier ground-planning tool covers reporting, so its report formats are reused unchanged.
+    category: Requirements
+    status: Retired
+    impact: Low
+    impact_notes: 'Retired: the customer now wants new report formats, which are already in Archive & Reporting''s new code.'

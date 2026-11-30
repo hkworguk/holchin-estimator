@@ -186,6 +186,10 @@ ui:
       anchor: form-custom
       tip: |-
         Any extra fields you want to record against the component, e.g. safety level or actual_effort_pm. Saved in the YAML file; actual_effort_pm also enables the Actual effort tile.
+    Assumptions:
+      anchor: assumptions
+      tip: |-
+        The assumptions this component's estimate depends on. They're kept in one project-wide register, so one assumption can be linked to many components. Linking doesn't change the numbers.
   kpi:
     Effort P50:
       tip: |-
@@ -306,6 +310,33 @@ ui:
       anchor: settings-drivers
       tip: |-
         Each driver becomes a dropdown on every component. Options are Name=factor pairs; Nominal should be 1.
+  assumptions:
+    register:
+      anchor: assumptions
+      tip: |-
+        Every assumption in the project, with the components that depend on it. Click a row to edit it and choose its components. Click a summary tile to filter.
+    matrix:
+      anchor: assumptions
+      tip: |-
+        Components (following the tree) against assumptions. Click a cell to link or unlink. A group's cell shows how many of its components are linked; clicking it links all of them, or unlinks all of them if they're already all linked.
+    statement:
+      tip: |-
+        What is being assumed, written so it can be checked: "The flight RTOS is reused unchanged from Mission X", not "RTOS OK".
+    category:
+      tip: |-
+        Groups similar assumptions for filtering. Pick a suggestion or type your own.
+    status:
+      tip: |-
+        Open: not yet confirmed. Validated: confirmed true. Invalidated: shown to be false, so the estimates of the components linked to it need revisiting. Retired: no longer relevant.
+    impact:
+      tip: |-
+        How much the estimate would change if this assumption proved wrong. Use it to decide which assumptions to confirm first.
+    impact_notes:
+      tip: |-
+        What would happen to the estimate if the assumption is wrong, e.g. "+20k SLOC new code; raise Code modified to 60%".
+    links:
+      tip: |-
+        The components whose estimate relies on this assumption. Ticking a group ticks every component in it.
   text:
     welcome:
       html: |-
@@ -632,6 +663,39 @@ guide:
         project). At 0 they're independent and overruns largely cancel out, so group ranges look narrow. In reality components share causes
         (the same requirements churn, the same team, the same immature platform), so 0.3–0.5 is more realistic. Growth always uses at least
         {{ model.GROWTH_MIN_CORRELATION }}, because it's a programme-wide effect.</p>
+
+    - id: assumptions
+      title: Assumptions
+      body: |
+        <p>Every estimate rests on assumptions: what is reused, what the customer provides, when interfaces freeze, which team
+        does the work. The estimator keeps them in a single <b>assumptions register</b> for the project. Each component lists the
+        assumptions its numbers depend on, and one assumption can be linked to as many components as it affects. Assumptions are
+        documentation: linking or changing one does not change any estimate. They show you which estimates to revisit when
+        an assumption changes.</p>
+        <p><b>On a component</b>, open the <b>Assumptions</b> section. Start typing in the box to find an existing assumption by
+        its ID or wording and press Enter (or click it) to link it. If nothing matches, choose <b>Create</b> to add your text to
+        the register as a new assumption, already linked. The <b>＋</b> button beside the box does the same with whatever you
+        have typed. With nothing typed, it adds a blank assumption to the component and opens it in the register so you can fill
+        in every field. Click an ID to open that assumption in the register; ✕ unlinks it.
+        The tree shows a small count beside components that have assumptions. It turns red when one of them is invalidated.</p>
+        <p><b>The Assumptions dashboard</b> (toolbar → Assumptions) has two views:</p>
+        <ul>
+          <li><b>Register</b>: one row per assumption with its category, status, impact and linked components. The tiles at the
+          top count assumptions by status, those linked to nothing, and components with no assumptions. Click a tile to filter by it.
+          Click a row to edit it in the side panel, including ticking the components it applies to.</li>
+          <li><b>Matrix</b>: the component tree down the side and assumptions across the top. Click a cell to
+          link or unlink. A group's cell shows <i>linked / components</i>; clicking it links the assumption to every component in the
+          group, or unlinks them all if they are all already linked. Click a column heading to open that assumption.</li>
+        </ul>
+        <p><b>Fields.</b> <i>Statement</i>: write it so someone could check it. <i>Category</i>: free text, with suggestions from
+        Settings. <i>Status</i>: Open, Validated, Invalidated or Retired. An <b>invalidated assumption that is still linked</b> is flagged
+        on the dashboard and on each component, because those estimates were made on a premise that's now known to be false. <i>Impact
+        if wrong</i>: Low, Medium or High, with a note of what would change. Revisit high-impact open assumptions first. Typical
+        changes are size ranges, % modified and maturity.</p>
+        <p>In the YAML file the register is the top-level <code>assumptions:</code> list (<code>id</code>, <code>statement</code>,
+        <code>category</code>, <code>status</code>, <code>impact</code>, <code>impact_notes</code>). Each component's
+        <code>assumptions:</code> lists the IDs it links to. The picklists are in <code>settings.assumptions</code>
+        (<code>statuses</code>, <code>impacts</code>, <code>categories</code>).</p>
 
     - id: standards
       title: Safety & certification standards

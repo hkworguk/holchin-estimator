@@ -9,6 +9,10 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const uid = () => Math.random().toString(16).slice(2, 12).padEnd(10, '0');
 const ROOT = '__root__';
 
+// No filter on the assumptions dashboard. status / category / impact hold the ticked values (empty = all).
+function asmNoFilter() { return { text: '', status: [], category: [], impact: [], quick: '' }; }
+const asmFiltered = (F) => !!(F.quick || F.text || F.status.length || F.category.length || F.impact.length);
+
 const S = {
   project: null,
   file: null,
@@ -31,6 +35,13 @@ const S = {
   lastTime: 0,
   renaming: false,
   busy: false,
+  view: 'node', // 'node' (the tree selection) or 'assumptions' (the dashboard)
+  asmTab: 'register',
+  asmSel: null,
+  asmFilter: asmNoFilter(), // status / category / impact are lists: any of the ticked values
+  asmSort: { key: 'id', dir: 1 }, // register column sort: dir 1 ascending, -1 descending
+  mxClosed: new Set(), // groups collapsed in the matrix
+  mxHideGroups: (() => { try { return !!localStorage.getItem('holchin-mx-hide-groups'); } catch (_) { return false; } })(),
 };
 
 // ======================================================================= API
@@ -267,6 +278,7 @@ const ICONS = {
   chevron: '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M3 1.5 L7 5 L3 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   group: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.6l1.4 1.6h6a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="none" stroke="var(--text-secondary)" stroke-width="1.3"/></svg>',
   component: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.8 13.6 5v6L8 14.2 2.4 11V5z M2.4 5 8 8.2 13.6 5 M8 8.2v6" fill="none" stroke="var(--series-1)" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  note: '<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5h7v9h-7z M4 4h4 M4 6h4 M4 8h2.5" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>',
   root: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2 14 5 8 8 2 5z M2 8l6 3 6-3 M2 11l6 3 6-3" fill="none" stroke="var(--text-primary)" stroke-width="1.3" stroke-linejoin="round"/></svg>',
 };
 
@@ -306,7 +318,7 @@ function renderTree() {
     rows.push(`<div class="${cls}" data-id="${esc(n.id)}" role="treeitem" aria-level="${depth + 1}" aria-selected="${S.sel.has(n.id)}"${isGroup ? ` aria-expanded="${open}"` : ''} ${n.id !== ROOT ? 'draggable="true"' : ''} style="padding-left:${pad}px;--indent:${pad + 22}px">
       ${isGroup && n.id !== ROOT ? `<span class="twisty ${open ? 'open' : ''}" data-twisty>${ICONS.chevron}</span>` : '<span class="twisty"></span>'}
       <span class="node-icon">${n.id === ROOT ? ICONS.root : ICONS[n.type]}</span>
-      <span class="node-name" title="${esc(n.name)}">${highlight(n.name)}</span>${levelTags(n)}${badge}</div>`);
+      <span class="node-name" title="${esc(n.name)}">${highlight(n.name)}</span>${levelTags(n)}${asmTag(n)}${badge}</div>`);
     S.visible.push(n.id);
     if (open) n.children.forEach((c) => rowHtml(c, depth + 1));
   };
@@ -337,6 +349,7 @@ function select(id, { additive = false, range = false, focusMain = true } = {}) 
     S.sel = new Set([id]);
   }
   S.primary = id;
+  if (focusMain) S.view = 'node';
   try { history.replaceState(null, '', id === ROOT ? location.pathname : '#' + encodeURIComponent(id)); } catch (
   _) { /* ignore */ }
   renderTree();
@@ -742,6 +755,8 @@ function renderAll() { renderTree();
   $('#projectName').value = S.project.project?.name || ''; }
 
 function renderMain() {
+  $('[data-act=assumptions]')?.classList.toggle('on', S.view === 'assumptions');
+  if (S.view === 'assumptions') return renderAssumptions();
   const n = getNode(S.primary) || rootNode();
   const main = $('#main');
   const scroll = main.scrollTop;
@@ -773,6 +788,7 @@ function renderMain() {
     ${isRoot && !projectHasSize() ? `<div class="welcome">${helpHtml('welcome')}</div>` : ''}
     <div id="warnings"></div>
     <div class="kpis" id="kpis"></div>
+    <div id="asmBox" class="asm-box"></div>
     <div class="split ${isComp ? '' : 'group-view'}">
       ${isComp ? `<div class="editor" id="editor"></div>` : ''}
       <div class="charts" id="results"></div>
@@ -793,6 +809,7 @@ function renderMain() {
     else addNode(a === 'add-group' ? 'group' : 'component');
   }));
   if (isComp) renderEditor(n);
+  else renderAsmRollup(n);
   renderResults();
   if (chartObserver) { chartObserver.disconnect();
     chartObserver.observe(main);
@@ -1426,6 +1443,581 @@ function helpEntry(group, key) {
 // Trusted HTML snippet from the help content (ui.text.<key>.html).
 const helpHtml = (key) => helpEntry('text', key).html || '';
 
+// ======================================================================= assumptions
+// One project-wide register (S.project.assumptions: [{id, statement, category, status, impact, impact_notes}]);
+// components hold only the ids they depend on (node.assumptions). Documentation only: no effect on the numbers.
+const asmList = () => S.project.assumptions || [];
+const asmById = (id) => asmList().find((a) => a.id === id);
+const asmLinks = (n) => (n && Array.isArray(n.assumptions) ? n.assumptions : []);
+const asmOpts = () => ({ statuses: ['Open', 'Validated', 'Invalidated', 'Retired'], impacts: ['Low', 'Medium', 'High'],
+  categories: [], ...(S.settings?.assumptions || {}) });
+const asmTip = (key, label) => infoIcon(helpEntry('assumptions', key).tip, label);
+const asmInvalid = (a) => a?.status === 'Invalidated';
+const asmSlug = (s) => String(s || '').toLowerCase().replace(/[^a-z]+/g, '-');
+const asmPill = (a) => `<span class="asm-status st-${asmSlug(a.status)}">${esc(a.status)}</span>`;
+const asmImpact = (a) => `<span class="asm-impact im-${asmSlug(a.impact)}">${esc(a.impact || '')}</span>`;
+
+function asmComponents(id) {
+  const out = [];
+  forEachComponent((c) => { if (asmLinks(c).includes(id)) out.push(c); });
+  return out;
+}
+
+function nextAsmId() {
+  const ids = new Set(asmList().map((a) => a.id));
+  let n = Math.max(0, ...[...ids].map((id) => +(/^A-(\d+)$/.exec(id)?.[1] || 0))) + 1;
+  while (ids.has(`A-${String(n).padStart(3, '0')}`)) n++;
+  return `A-${String(n).padStart(3, '0')}`;
+}
+
+// These three change S.project: call them inside mutate().
+function asmCreate(statement = '') {
+  const o = asmOpts();
+  const a = { id: nextAsmId(), statement, status: o.statuses[0], impact: o.impacts[Math.min(1, o.impacts.length - 1)] };
+  (S.project.assumptions = S.project.assumptions || []).push(a);
+  return a;
+}
+
+function asmSetLink(c, id, on) {
+  const l = asmLinks(c).filter((x) => x !== id);
+  if (on) l.push(id);
+  if (l.length) c.assumptions = l;
+  else delete c.assumptions;
+}
+
+function asmDelete(id) {
+  S.project.assumptions = asmList().filter((a) => a.id !== id);
+  if (!S.project.assumptions.length) delete S.project.assumptions;
+  forEachComponent((c) => asmSetLink(c, id, false));
+}
+
+function componentsUnder(n) {
+  if (n.type === 'component') return [n];
+  return n.children.flatMap(componentsUnder);
+}
+
+// Tree row tag: number of linked assumptions (red when any is invalidated).
+function asmTag(n) {
+  const ids = n.type === 'component' ? asmLinks(n) : [];
+  if (!ids.length) return '';
+  const list = ids.map(asmById).filter(Boolean);
+  const bad = list.some(asmInvalid);
+  const title = 'Assumptions:\n' + list.map((a) => `${a.id} [${a.status}] ${a.statement}`).join('\n');
+  return `<span class="asm-tag ${bad ? 'bad' : ''}" title="${esc(title)}">${ICONS.note}${list.length}</span>`;
+}
+
+function openAssumptions(id = null, tab = null) {
+  S.view = 'assumptions';
+  if (id) { S.asmSel = id;
+    S.asmTab = 'register'; } else if (tab) S.asmTab = tab;
+  try { history.replaceState(null, '', '#assumptions'); } catch (_) { /* ignore */ }
+  renderMain();
+  if (id) $(`tr[data-asm="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
+// ----------------------------------------------------------------------- dashboard
+function renderAssumptions() {
+  const main = $('#main');
+  const scroll = main.scrollTop;
+  const list = asmList();
+  const o = asmOpts();
+  const F = S.asmFilter;
+  let comps = 0, linkedComps = 0;
+  forEachComponent((c) => { comps++; if (asmLinks(c).some(asmById)) linkedComps++; });
+  const users = new Map(list.map((a) => [a.id, asmComponents(a.id)]));
+  const count = (st) => list.filter((a) => a.status === st).length;
+  const unlinked = list.filter((a) => !users.get(a.id).length).length;
+  const tile = (label, val, sub, filter, cls = '') =>
+    `<button class="kpi asm-kpi ${cls} ${(filter.startsWith('st:') ? F.status.length === 1 && F.status[0] === filter.slice(3) : F.quick === filter) ? 'on' : ''}" data-asm-quick="${esc(filter)}" title="Show only these"><div class="lbl">${esc(label)}</div><div class="val">${val}</div><div class="sub">${esc(sub)}</div></button>`;
+  const badLinked = list.filter((a) => asmInvalid(a) && users.get(a.id).length);
+  const tab = S.asmTab;
+  main.innerHTML = `
+    <div class="node-header">
+      <div class="node-title">
+        <div class="crumbs"><a data-goto="${ROOT}">${esc(S.project.project?.name || 'Project')}</a></div>
+        <div class="asm-h1">Assumptions</div>
+        <div class="kind-tag">${list.length} assumption${list.length === 1 ? '' : 's'} · ${linkedComps} of ${comps} components linked</div>
+      </div>
+      <div class="node-actions">
+        <div class="seg" role="tablist" aria-label="Assumptions view">
+          <button role="tab" data-asm-tab="register" class="${tab === 'register' ? 'on' : ''}" aria-selected="${tab === 'register'}">Register</button>
+          <button role="tab" data-asm-tab="matrix" class="${tab === 'matrix' ? 'on' : ''}" aria-selected="${tab === 'matrix'}">Matrix</button>
+        </div>${asmTip(tab, tab === 'register' ? 'Register' : 'Matrix')}${helpLink(helpEntry('assumptions', tab).anchor, 'Assumptions: user guide')}
+        <button class="primary" data-asm-new>＋ New assumption</button>
+      </div>
+    </div>
+    <div class="kpis asm-kpis">
+      ${tile('Open', count(o.statuses[0] || 'Open'), 'not yet confirmed', 'st:' + (o.statuses[0] || 'Open'))}
+      ${tile('Validated', count('Validated'), 'confirmed', 'st:Validated')}
+      ${tile('Invalidated', count('Invalidated'), `${badLinked.length} still linked`, 'st:Invalidated', badLinked.length ? 'bad' : '')}
+      ${tile('High impact, open', list.filter((a) => a.impact === 'High' && a.status === 'Open').length, 'confirm these first', 'high-open')}
+      ${tile('Not linked', unlinked, 'to any component', 'unlinked')}
+      ${tile('Components without', comps - linkedComps, 'no assumptions linked', 'bare')}
+    </div>
+    ${badLinked.map((a) => `<div class="warn"><b>${esc(a.id)}</b> is invalidated but still linked to ${users.get(a.id).map((c) => `<a data-goto="${esc(c.id)}">${esc(c.name)}</a>`).join(', ')}. Revisit those estimates, then unlink it or replace it.</div>`).join('')}
+    <div id="asmBody"></div>`;
+  main.scrollTop = scroll;
+  $$('[data-goto]', main).forEach((a) => a.addEventListener('click', () => select(a.dataset.goto)));
+  $$('[data-asm-tab]', main).forEach((b) => b.addEventListener('click', () => { S.asmTab = b.dataset.asmTab;
+    renderMain(); }));
+  $('[data-asm-new]', main).addEventListener('click', () => {
+    let a;
+    mutate(() => { a = asmCreate(''); }, { tree: false });
+    S.asmFilter = asmNoFilter();
+    openAssumptions(a.id);
+    $('#asmPanel [data-af=statement]')?.focus();
+  });
+  $$('[data-asm-quick]', main).forEach((b) => b.addEventListener('click', () => {
+    const q = b.dataset.asmQuick;
+    if (q.startsWith('st:')) {
+      const st = q.slice(3);
+      F.status = F.status.length === 1 && F.status[0] === st ? [] : [st];
+      F.quick = '';
+      S.asmTab = 'register';
+      return renderMain();
+    }
+    S.asmFilter.quick = F.quick === q ? '' : q;
+    if (S.asmFilter.quick === 'bare') S.asmTab = 'matrix';
+    else if (S.asmFilter.quick) S.asmTab = 'register';
+    renderMain();
+  }));
+  if (tab === 'matrix') renderMatrix(users);
+  else renderRegister(users);
+}
+
+function asmVisible(a, users) {
+  const F = S.asmFilter;
+  const q = F.text.toLowerCase();
+  if (q && !`${a.id} ${a.statement} ${a.category || ''} ${a.impact_notes || ''}`.toLowerCase().includes(q)) return false;
+  if (F.status.length && !F.status.includes(a.status)) return false;
+  if (F.category.length && !F.category.includes(a.category || '')) return false;
+  if (F.impact.length && !F.impact.includes(a.impact)) return false;
+  if (F.quick === 'high-open' && !(a.impact === 'High' && a.status === 'Open')) return false;
+  if (F.quick === 'unlinked' && users.get(a.id).length) return false;
+  return true;
+}
+
+// Register order for S.asmSort. Status and impact follow their picklist order (Open -> Retired,
+// Low -> High) rather than the alphabet; ids compare numerically (A-2 before A-10); blanks sort last.
+function asmSorted(list, users) {
+  const { key, dir } = S.asmSort;
+  const o = asmOpts();
+  const rank = (arr, v) => { const i = arr.indexOf(v); return i < 0 ? arr.length : i; };
+  const val = (a) => {
+    if (key === 'status') return rank(o.statuses, a.status);
+    if (key === 'impact') return rank(o.impacts, a.impact);
+    if (key === 'links') return users.get(a.id).length;
+    return String(a[key] || '');
+  };
+  const byId = (x, y) => x.id.localeCompare(y.id, undefined, { numeric: true });
+  return [...list].sort((x, y) => {
+    const a = val(x), b = val(y);
+    if (typeof a === 'string' && (a === '') !== (b === '')) return a === '' ? 1 : -1;
+    const c = typeof a === 'number' ? a - b : a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+    return c * dir || byId(x, y); // ties keep id order
+  });
+}
+
+// Multi-select filter: a button summarising the ticked values and a pop-up list of check-boxes.
+// The value '' stands for "(none)", e.g. assumptions without a category.
+let mselOpen = null; // key of the open pop-up, kept open across re-renders while ticking
+function multiFilter(key, label, plural, values) {
+  const cur = S.asmFilter[key];
+  const name = (v) => (v === '' ? '(none)' : v);
+  const summary = !cur.length ? `All ${plural}` : cur.length <= 2 ? cur.map(name).join(', ') : `${cur.length} ${plural}`;
+  const open = mselOpen === key;
+  return `<div class="msel ${cur.length ? 'active' : ''}" data-msel="${key}">
+    <button type="button" class="msel-btn" aria-haspopup="true" aria-expanded="${open}" title="${esc(label)} filter${cur.length ? ': ' + cur.map(name).join(', ') : ''}"><span>${esc(summary)}</span><span class="msel-caret" aria-hidden="true">▾</span></button>
+    <div class="msel-pop" role="group" aria-label="${esc(label)} filter" ${open ? '' : 'hidden'}>
+      ${values.map((v) => `<label class="msel-opt"><input type="checkbox" value="${esc(v)}" ${cur.includes(v) ? 'checked' : ''}> ${esc(name(v))}</label>`).join('') || '<div class="muted msel-opt">Nothing to filter</div>'}
+      <div class="msel-foot"><button type="button" data-msel-all>All</button><button type="button" data-msel-none ${cur.length ? '' : 'disabled'}>Clear</button></div>
+    </div></div>`;
+}
+
+function bindMultiFilters(root) {
+  $$('[data-msel]', root).forEach((m) => {
+    const key = m.dataset.msel;
+    const pop = $('.msel-pop', m);
+    const set = (vals, focusVal) => {
+      S.asmFilter[key] = vals;
+      mselOpen = key;
+      renderMain();
+      const again = $(`[data-msel="${key}"]`);
+      (focusVal !== undefined ? $(`input[value="${CSS.escape(focusVal)}"]`, again) : $('.msel-btn', again))?.focus();
+    };
+    $('.msel-btn', m).addEventListener('click', () => {
+      mselOpen = mselOpen === key ? null : key;
+      $$('.msel-pop').forEach((x) => { x.hidden = x !== pop || mselOpen !== key; });
+      $$('.msel-btn').forEach((b) => b.setAttribute('aria-expanded', String(b.closest('.msel') === m && mselOpen === key)));
+      if (mselOpen === key) $('input', pop)?.focus();
+    });
+    $$('input[type=checkbox]', pop).forEach((cb) => cb.addEventListener('change', () =>
+      set($$('input[type=checkbox]', pop).filter((x) => x.checked).map((x) => x.value), cb.value)));
+    // "All" = no restriction (same as nothing ticked); "Clear" also empties it.
+    $('[data-msel-all]', pop).addEventListener('click', () => set([]));
+    $('[data-msel-none]', pop).addEventListener('click', () => set([]));
+  });
+}
+// Close an open filter pop-up when clicking elsewhere or pressing Escape.
+document.addEventListener('mousedown', (e) => {
+  if (mselOpen && !e.target.closest?.('.msel')) {
+    mselOpen = null;
+    $$('.msel-pop').forEach((x) => { x.hidden = true; });
+    $$('.msel-btn').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && mselOpen) {
+    const btn = $(`[data-msel="${mselOpen}"] .msel-btn`);
+    mselOpen = null;
+    $$('.msel-pop').forEach((x) => { x.hidden = true; });
+    btn?.setAttribute('aria-expanded', 'false');
+    btn?.focus();
+  }
+});
+
+function renderRegister(users) {
+  const body = $('#asmBody');
+  const list = asmList();
+  const o = asmOpts();
+  const F = S.asmFilter;
+  const cats = [...new Set(list.map((a) => a.category).filter(Boolean))].sort();
+  const shown = asmSorted(list.filter((a) => asmVisible(a, users)), users);
+  const { key: sk, dir: sd } = S.asmSort;
+  const th = (key, label) => `<th aria-sort="${sk === key ? (sd > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="asm-sort ${sk === key ? 'on' : ''}" data-sort="${key}" title="Sort by ${label.toLowerCase()}">${label}<span class="asm-sort-ico" aria-hidden="true">${sk === key ? (sd > 0 ? '▲' : '▼') : '↕'}</span></button></th>`;
+  const sel = asmById(S.asmSel);
+  const chips = (a) => {
+    const cs = users.get(a.id);
+    if (!cs.length) return '<span class="muted">Not linked</span>';
+    return cs.slice(0, 4).map((c) => `<a class="asm-chip" data-goto="${esc(c.id)}" title="${esc(pathTo(c.id).slice(1).map((p) => p.name).join(' / '))}">${esc(c.name)}</a>`).join('') +
+      (cs.length > 4 ? `<span class="muted">+${cs.length - 4} more</span>` : '');
+  };
+  body.innerHTML = `<div class="asm-layout ${sel ? 'with-panel' : ''}">
+    <div class="card asm-reg">
+      <div class="asm-filters">
+        <input type="search" id="asmFind" placeholder="Filter assumptions…" value="${esc(F.text)}" aria-label="Filter assumptions">
+        ${multiFilter('status', 'Status', 'statuses', o.statuses)}
+        ${multiFilter('category', 'Category', 'categories', [...cats, ...(list.some((a) => !a.category) ? [''] : [])])}
+        ${multiFilter('impact', 'Impact', 'impacts', o.impacts)}
+        ${asmFiltered(F) ? '<button data-asm-clear>Clear filters</button>' : ''}
+        <span class="muted asm-shown">${shown.length} of ${list.length}</span>
+      </div>
+      ${list.length ? `<div class="table-scroll"><table class="asm-table">
+        <thead><tr>${th('id', 'ID')}${th('statement', 'Assumption')}${th('category', 'Category')}${th('status', 'Status')}${th('impact', 'Impact')}${th('links', 'Linked components')}</tr></thead>
+        <tbody>${shown.map((a) => `<tr data-asm="${esc(a.id)}" class="${a.id === S.asmSel ? 'selected' : ''} ${a.status === 'Retired' ? 'retired' : ''}" tabindex="0">
+          <td class="asm-idc">${esc(a.id)}</td>
+          <td class="asm-stmt">${a.statement ? esc(a.statement) : '<span class="muted">(no statement yet)</span>'}${a.impact_notes ? `<div class="asm-note">If wrong: ${esc(a.impact_notes)}</div>` : ''}</td>
+          <td>${esc(a.category || '')}</td><td>${asmPill(a)}</td><td>${asmImpact(a)}</td>
+          <td class="asm-links-cell"><div class="asm-chips">${chips(a)}</div></td></tr>`).join('') || '<tr><td colspan="6" class="muted" style="text-align:center;padding:18px">No assumptions match the filters.</td></tr>'}</tbody>
+      </table></div>` : `<div class="empty" style="padding:36px 20px">No assumptions yet. Add one with <b>＋ New assumption</b>, or from a component's <b>Assumptions</b> section.</div>`}
+    </div>
+    ${sel ? `<aside class="card asm-panel" id="asmPanel">${asmPanelHtml(sel, users)}</aside>` : ''}
+  </div>`;
+
+  const refilter = () => { const p = $('#asmFind').selectionStart;
+    renderRegister(users);
+    const f = $('#asmFind');
+    f.focus();
+    f.setSelectionRange(p, p); };
+  $('#asmFind', body).addEventListener('input', (e) => { F.text = e.target.value; refilter(); });
+  $$('[data-sort]', body).forEach((b) => b.addEventListener('click', () => {
+    const key = b.dataset.sort;
+    // first click: ascending, except impact and links which are most useful highest-first
+    S.asmSort = S.asmSort.key === key ? { key, dir: -S.asmSort.dir } : { key, dir: key === 'impact' || key === 'links' ? -1 : 1 };
+    renderRegister(users);
+    $(`[data-sort="${key}"]`)?.focus();
+  }));
+  bindMultiFilters(body);
+  $('[data-asm-clear]', body)?.addEventListener('click', () => { S.asmFilter = asmNoFilter();
+    renderMain(); });
+  $$('[data-goto]', body).forEach((a) => a.addEventListener('click', (e) => { e.stopPropagation();
+    select(a.dataset.goto); }));
+  $$('tr[data-asm]', body).forEach((tr) => {
+    const pick = () => { S.asmSel = S.asmSel === tr.dataset.asm ? null : tr.dataset.asm;
+      renderRegister(users); };
+    tr.addEventListener('click', pick);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault();
+        pick(); } });
+  });
+  if (sel) bindAsmPanel(sel, users);
+}
+
+function asmPanelHtml(a, users) {
+  const o = asmOpts();
+  const cats = [...new Set([...(o.categories || []), ...asmList().map((x) => x.category).filter(Boolean)])];
+  const sel = (key, opts) => `<select data-af="${key}">${opts.map((v) => `<option ${v === a[key] ? 'selected' : ''}>${esc(v)}</option>`).join('')}${opts.includes(a[key]) ? '' : `<option selected>${esc(a[key])}</option>`}</select>`;
+  const linked = new Set(users.get(a.id).map((c) => c.id));
+  const rows = [];
+  const walk = (n, d) => {
+    if (n.type === 'group') {
+      const cs = componentsUnder(n);
+      if (!cs.length) return;
+      const k = cs.filter((c) => linked.has(c.id)).length;
+      rows.push(`<label class="asm-tree-row grp" style="padding-left:${d * 14}px"><input type="checkbox" data-alink-group="${esc(n.id)}" ${k && k === cs.length ? 'checked' : ''} ${k && k < cs.length ? 'data-indet' : ''}> ${esc(n.id === ROOT ? 'All components' : n.name)} <span class="muted">${k}/${cs.length}</span></label>`);
+      n.children.forEach((c) => walk(c, d + 1));
+    } else {
+      rows.push(`<label class="asm-tree-row" style="padding-left:${d * 14}px"><input type="checkbox" data-alink="${esc(n.id)}" ${linked.has(n.id) ? 'checked' : ''}> ${esc(n.name)}</label>`);
+    }
+  };
+  walk(rootNode(), 0);
+  return `<div class="asm-panel-head"><b>${esc(a.id)}</b>${asmPill(a)}<span class="spacer"></span><button data-asm-close title="Close" aria-label="Close">✕</button></div>
+    <div class="field"><label class="lbl"><span>Statement${asmTip('statement', 'Statement')}</span></label><textarea data-af="statement" rows="3" placeholder="What is being assumed?">${esc(a.statement)}</textarea></div>
+    <div class="field"><label class="lbl"><span>Category${asmTip('category', 'Category')}</span></label><input data-af="category" list="asmCats" value="${esc(a.category || '')}" placeholder="e.g. Reuse"><datalist id="asmCats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
+    <div class="asm-two">
+      <div class="field"><label class="lbl"><span>Status${asmTip('status', 'Status')}</span></label>${sel('status', o.statuses)}</div>
+      <div class="field"><label class="lbl"><span>Impact if wrong${asmTip('impact', 'Impact if wrong')}</span></label>${sel('impact', o.impacts)}</div>
+    </div>
+    <div class="field"><label class="lbl"><span>What changes if it's wrong${asmTip('impact_notes', 'Impact notes')}</span></label><textarea data-af="impact_notes" rows="2" placeholder="Effect on the estimate">${esc(a.impact_notes || '')}</textarea></div>
+    <div class="field"><label class="lbl"><span>Linked components (${linked.size})${asmTip('links', 'Linked components')}</span></label><div class="asm-tree">${rows.join('') || '<div class="muted">No components in the project.</div>'}</div></div>
+    <button class="danger" data-asm-del>Delete assumption</button>`;
+}
+
+function bindAsmPanel(a, users) {
+  const panel = $('#asmPanel');
+  $$('[data-indet]', panel).forEach((cb) => { cb.indeterminate = true; });
+  $('[data-asm-close]', panel).addEventListener('click', () => { S.asmSel = null;
+    renderRegister(users); });
+  // Text fields update in place (no re-render, so typing keeps focus); selects re-render.
+  $$('[data-af]', panel).forEach((f) => {
+    const key = f.dataset.af;
+    const isSel = f.tagName === 'SELECT';
+    f.addEventListener(isSel ? 'change' : 'input', () => {
+      const v = isSel ? f.value : f.value.replace(/^\s+/, '');
+      mutate(() => { if (v.trim() || key === 'statement' || isSel) a[key] = v;
+        else delete a[key]; }, { tree: key === 'status' || key === 'statement', coalesce: isSel ? null : 'asm' + a.id + key });
+      if (isSel) renderMain();
+      else {
+        const row = $(`tr[data-asm="${CSS.escape(a.id)}"]`);
+        if (row && key === 'statement') $('.asm-stmt', row).firstChild.textContent = v || '(no statement yet)';
+        if (row && key === 'category') row.children[2].textContent = v;
+        if (row && key === 'impact_notes') {
+          const cell = $('.asm-stmt', row);
+          let note = $('.asm-note', cell);
+          if (v.trim() && !note) { note = document.createElement('div');
+            note.className = 'asm-note';
+            cell.append(note); }
+          if (note) v.trim() ? (note.textContent = 'If wrong: ' + v) : note.remove();
+        }
+      }
+    });
+  });
+  const relink = (ids, on) => {
+    mutate(() => { ids.forEach((id) => asmSetLink(getNode(id), a.id, on)); });
+    renderMain();
+  };
+  $$('[data-alink]', panel).forEach((cb) => cb.addEventListener('change', () => relink([cb.dataset.alink], cb.checked)));
+  $$('[data-alink-group]', panel).forEach((cb) => cb.addEventListener('change', () =>
+    relink(componentsUnder(getNode(cb.dataset.alinkGroup)).map((c) => c.id), cb.checked)));
+  $('[data-asm-del]', panel).addEventListener('click', () => {
+    const n = users.get(a.id).length;
+    if (!confirm(`Delete ${a.id}${n ? ` and unlink it from ${n} component${n === 1 ? '' : 's'}` : ''}?`)) return;
+    mutate(() => asmDelete(a.id));
+    S.asmSel = null;
+    renderMain();
+  });
+}
+
+function renderMatrix(users) {
+  const body = $('#asmBody');
+  const F = S.asmFilter;
+  const cols = asmList().filter((a) => asmVisible(a, users) && (F.showRetired || a.status !== 'Retired'));
+  const bareOnly = F.quick === 'bare';
+  const rows = [];
+  const walk = (n, d) => {
+    const isGroup = n.type === 'group';
+    const cs = isGroup ? componentsUnder(n) : [n];
+    if (isGroup && !cs.length && n.id !== ROOT) return;
+    if (bareOnly && !cs.some((c) => !asmLinks(c).some(asmById))) return;
+    // "Hide groups": no group rows (or the All components row); every component listed flat, collapse ignored.
+    if (isGroup && S.mxHideGroups) return n.children.forEach((c) => walk(c, d));
+    const open = isGroup && !S.mxClosed.has(n.id);
+    const cells = cols.map((a) => {
+      const label = `${a.id} – ${n.id === ROOT ? 'all components' : n.name}`;
+      if (!isGroup) {
+        const on = asmLinks(n).includes(a.id);
+        return `<td><button class="mx ${on ? 'on' : ''} ${on && asmInvalid(a) ? 'bad' : ''}" data-mx="${esc(n.id)}" data-a="${esc(a.id)}" aria-pressed="${on}" aria-label="Link ${esc(label)}"></button></td>`;
+      }
+      const k = cs.filter((c) => asmLinks(c).includes(a.id)).length;
+      return `<td><button class="mx grp ${k === 0 ? '' : k === cs.length ? 'all' : 'some'}" data-mxg="${esc(n.id)}" data-a="${esc(a.id)}" aria-label="${esc(label)}: ${k} of ${cs.length} linked">${k ? `${k}/${cs.length}` : ''}</button></td>`;
+    }).join('');
+    const total = isGroup ? '' : asmLinks(n).filter(asmById).length;
+    rows.push(`<tr class="${isGroup ? 'grp' : 'comp'} ${n.id === ROOT ? 'root' : ''}">
+      <th class="mx-name"><div style="padding-left:${d * 14}px">${isGroup && n.id !== ROOT ? `<span class="twisty ${open ? 'open' : ''}" data-mxt="${esc(n.id)}">${ICONS.chevron}</span>` : '<span class="twisty"></span>'}<a data-goto="${esc(n.id)}" title="${esc(pathTo(n.id).slice(1).map((p) => p.name).join(' / ') || n.name)}">${esc(n.id === ROOT ? 'All components' : n.name)}</a></div></th>
+      ${cells}<td class="mx-total ${!isGroup && !total ? 'none' : ''}">${isGroup ? '' : total || '0'}</td></tr>`);
+    if (isGroup && (open || n.id === ROOT)) n.children.forEach((c) => walk(c, d + 1));
+  };
+  walk(rootNode(), 0);
+  const retired = asmList().filter((a) => a.status === 'Retired').length;
+  body.innerHTML = `<div class="card asm-mx-card">
+    <div class="asm-filters">
+      <input type="search" id="asmFind" placeholder="Filter assumptions…" value="${esc(F.text)}" aria-label="Filter assumptions">
+      ${retired ? `<label class="muted"><input type="checkbox" id="mxRetired" ${F.showRetired ? 'checked' : ''}> Show ${retired} retired</label>` : ''}
+      <label class="muted"><input type="checkbox" id="mxHideGroups" ${S.mxHideGroups ? 'checked' : ''}> Hide groups</label>
+      ${asmFiltered(F) ? '<button data-asm-clear>Clear filters</button>' : ''}
+      <span class="muted asm-shown">Click a cell to link or unlink.${S.mxHideGroups ? '' : ' A group\'s cell does all of its components.'}</span>
+    </div>
+    ${cols.length ? `<div class="mx-scroll"><table class="asm-matrix">
+      <thead><tr><th class="mx-corner">Component</th>${cols.map((a) => `<th class="mx-col st-${asmSlug(a.status)}" data-mxc="${esc(a.id)}" title="${esc(`${a.id} [${a.status} · ${a.impact} impact]\n${a.statement}`)}"><span>${esc(a.id)}</span></th>`).join('')}<th class="mx-total" title="Assumptions linked to the component">Σ</th></tr></thead>
+      <tbody>${rows.join('')}</tbody>
+      <tfoot><tr><th class="mx-name">Components linked</th>${cols.map((a) => `<td class="mx-total ${users.get(a.id).length ? '' : 'none'}">${users.get(a.id).length}</td>`).join('')}<td></td></tr></tfoot>
+    </table></div>` : `<div class="empty" style="padding:36px 20px">${asmList().length ? 'No assumptions match the filters.' : 'No assumptions yet. Add one with <b>＋ New assumption</b>.'}</div>`}
+  </div>`;
+  $('#asmFind', body).addEventListener('input', (e) => { F.text = e.target.value;
+    const p = e.target.selectionStart;
+    renderMatrix(users);
+    const f = $('#asmFind');
+    f.focus();
+    f.setSelectionRange(p, p); });
+  $('#mxRetired', body)?.addEventListener('change', (e) => { F.showRetired = e.target.checked;
+    renderMatrix(users); });
+  $('#mxHideGroups', body).addEventListener('change', (e) => {
+    S.mxHideGroups = e.target.checked;
+    try { localStorage.setItem('holchin-mx-hide-groups', S.mxHideGroups ? '1' : ''); } catch (_) { /* ignore */ }
+    renderMatrix(users);
+    $('#mxHideGroups')?.focus();
+  });
+  $('[data-asm-clear]', body)?.addEventListener('click', () => { S.asmFilter = asmNoFilter();
+    renderMain(); });
+  $$('[data-goto]', body).forEach((a) => a.addEventListener('click', () => select(a.dataset.goto)));
+  $$('[data-mxt]', body).forEach((t) => t.addEventListener('click', () => {
+    const id = t.dataset.mxt;
+    S.mxClosed.has(id) ? S.mxClosed.delete(id) : S.mxClosed.add(id);
+    renderMatrix(users);
+  }));
+  $$('[data-mxc]', body).forEach((th) => th.addEventListener('click', () => openAssumptions(th.dataset.mxc)));
+  const keepScroll = (fn) => { const sc = $('.mx-scroll', body),
+      x = sc?.scrollLeft;
+    fn();
+    renderMain();
+    const sc2 = $('.mx-scroll');
+    if (sc2) sc2.scrollLeft = x; };
+  $$('[data-mx]', body).forEach((b) => b.addEventListener('click', () => keepScroll(() => mutate(() =>
+    asmSetLink(getNode(b.dataset.mx), b.dataset.a, b.getAttribute('aria-pressed') !== 'true')))));
+  $$('[data-mxg]', body).forEach((b) => b.addEventListener('click', () => keepScroll(() => {
+    const cs = componentsUnder(getNode(b.dataset.mxg));
+    const all = cs.every((c) => asmLinks(c).includes(b.dataset.a));
+    mutate(() => cs.forEach((c) => asmSetLink(c, b.dataset.a, !all)));
+  })));
+}
+
+// ----------------------------------------------------------------------- component editor section
+function asmSectionHtml(n, open) {
+  const ids = asmLinks(n);
+  const rows = ids.map((id) => {
+    const a = asmById(id);
+    if (!a) return '';
+    return `<div class="asm-link ${asmInvalid(a) ? 'bad' : ''}"><button type="button" class="asm-id" data-asm-open="${esc(a.id)}" title="Open in the assumptions register">${esc(a.id)}</button><span class="asm-text">${a.statement ? esc(a.statement) : '<span class="muted">(no statement yet)</span>'}</span>${asmPill(a)}<button type="button" data-asm-unlink="${esc(a.id)}" title="Unlink from this component" aria-label="Unlink ${esc(a.id)}">✕</button></div>`;
+  }).join('');
+  const bad = ids.map(asmById).filter(asmInvalid);
+  return `<details class="section" data-sec="Assumptions" ${open ? 'open' : ''}><summary>${sectionTitle('Assumptions')}<span class="count">${ids.length || ''}</span></summary><div class="fields">
+    ${bad.length ? `<div class="warn" style="margin:0">${bad.map((a) => esc(a.id)).join(', ')} ${bad.length === 1 ? 'is' : 'are'} invalidated: revisit this estimate.</div>` : ''}
+    <div class="asm-links">${rows || '<div class="help">No assumptions linked.</div>'}</div>
+    <div class="asm-add-row"><div class="asm-add"><input id="asmAdd" placeholder="Link an assumption, or type a new one…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="asmSuggest" aria-label="Link or create an assumption">
+      <div class="asm-suggest" id="asmSuggest" role="listbox" hidden></div></div>
+      <button type="button" class="primary asm-plus" data-asm-plus title="Add a new assumption to this component: the text typed, or a blank one to fill in" aria-label="Add a new assumption">＋</button></div>
+    <div class="help"><a data-asm-open="">Open the assumptions dashboard</a></div>
+  </div></details>`;
+}
+
+// Group / project view: assumptions rolled up from the components underneath (links live on components only).
+// The project root lists the whole register, including assumptions nothing links to yet.
+let asmRollupOpen = true;
+function renderAsmRollup(g) {
+  const box = $('#asmBox');
+  if (!box) return;
+  const isRoot = g.id === ROOT;
+  const comps = componentsUnder(g);
+  const users = new Map(asmList().map((a) => [a.id, comps.filter((c) => asmLinks(c).includes(a.id))]));
+  const shown = asmList().filter((a) => isRoot || users.get(a.id).length);
+  const bad = shown.filter((a) => asmInvalid(a) && users.get(a.id).length);
+  const bare = comps.filter((c) => !asmLinks(c).some(asmById));
+  const chips = (cs) => cs.length ? cs.map((c) => `<a class="asm-chip" data-goto="${esc(c.id)}" title="${esc(pathTo(c.id).slice(1).map((p) => p.name).join(' / '))}">${esc(c.name)}</a>`).join('') :
+    '<span class="muted">Not linked</span>';
+  const rows = shown.map((a) => `<div class="asm-roll ${asmInvalid(a) && users.get(a.id).length ? 'bad' : ''} ${a.status === 'Retired' ? 'retired' : ''}">
+      <button type="button" class="asm-id" data-asm-open="${esc(a.id)}" title="Open in the assumptions register">${esc(a.id)}</button>
+      <span class="asm-text" title="${esc(a.statement)}">${a.statement ? esc(a.statement) : '<span class="muted">(no statement yet)</span>'}</span>
+      ${asmPill(a)}${asmImpact(a)}
+      <span class="asm-count" title="Components in this ${isRoot ? 'project' : 'group'} linked to it">${users.get(a.id).length}/${comps.length}</span>
+      <span class="asm-chips">${chips(users.get(a.id))}</span></div>`).join('');
+  box.innerHTML = `<details class="section" data-sec="Assumptions" ${asmRollupOpen ? 'open' : ''}><summary>${sectionTitle('Assumptions')}<span class="count">${shown.length}${isRoot ? '' : ` from ${comps.length} component${comps.length === 1 ? '' : 's'}`}</span></summary><div class="fields">
+    ${bad.map((a) => `<div class="warn" style="margin:0"><b>${esc(a.id)}</b> is invalidated but still linked to ${users.get(a.id).map((c) => esc(c.name)).join(', ')}: revisit ${users.get(a.id).length === 1 ? 'that estimate' : 'those estimates'}.</div>`).join('')}
+    <div class="asm-links">${rows || `<div class="help">${isRoot ? 'No assumptions yet.' : 'None of the components in this group have assumptions linked.'}</div>`}</div>
+    <div class="help">${bare.length && comps.length ? `${bare.length} of ${comps.length} components have no assumptions linked. ` : ''}Assumptions are linked on each component, or in bulk from the <a data-asm-open="">assumptions dashboard</a>.</div>
+  </div></details>`;
+  $('details', box).addEventListener('toggle', (e) => { asmRollupOpen = e.target.open; });
+  $$('[data-goto]', box).forEach((a) => a.addEventListener('click', () => select(a.dataset.goto)));
+  $$('[data-asm-open]', box).forEach((b) => b.addEventListener('click', () =>
+    openAssumptions(b.dataset.asmOpen || null, b.dataset.asmOpen ? null : (isRoot ? 'register' : 'matrix'))));
+}
+
+function bindAsmSection(ed, n) {
+  $$('[data-asm-open]', ed).forEach((b) => b.addEventListener('click', () => openAssumptions(b.dataset.asmOpen || null, b.dataset.asmOpen ? null : 'register')));
+  $$('[data-asm-unlink]', ed).forEach((b) => b.addEventListener('click', () =>
+    mutate(() => asmSetLink(n, b.dataset.asmUnlink, false), { main: true })));
+  const inp = $('#asmAdd', ed),
+    box = $('#asmSuggest', ed);
+  let items = [],
+    active = 0;
+  const show = () => {
+    const q = inp.value.trim();
+    const ql = q.toLowerCase();
+    const linked = new Set(asmLinks(n));
+    items = asmList().filter((a) => !linked.has(a.id) &&
+      (!ql || a.id.toLowerCase().includes(ql) || (a.statement || '').toLowerCase().includes(ql))).slice(0, 8)
+      .map((a) => ({ id: a.id, html: `<b>${esc(a.id)}</b> ${esc(a.statement || '(no statement yet)')} ${asmPill(a)}` }));
+    if (q && !asmList().some((a) => (a.statement || '').trim().toLowerCase() === ql))
+      items.push({ create: q, html: `＋ Create <b>“${esc(q)}”</b> as a new assumption` });
+    active = Math.min(active, Math.max(0, items.length - 1));
+    box.innerHTML = items.map((it, i) => `<div class="asm-opt ${i === active ? 'active' : ''}" role="option" data-i="${i}" aria-selected="${i === active}">${it.html}</div>`).join('') ||
+      `<div class="asm-opt muted">${asmList().length ? 'All assumptions are already linked. Type to create a new one.' : 'Type an assumption to create it.'}</div>`;
+    box.hidden = false;
+    inp.setAttribute('aria-expanded', 'true');
+  };
+  const hide = () => { box.hidden = true;
+    inp.setAttribute('aria-expanded', 'false'); };
+  const pick = (it) => {
+    if (!it) return;
+    renderEditor.open.Assumptions = true;
+    renderEditor.focusAsm = true;
+    mutate(() => asmSetLink(n, it.create !== undefined ? asmCreate(it.create).id : it.id, true), { main: true });
+  };
+  // "+": add the typed text as an assumption (linking an existing one with exactly that wording rather
+  // than duplicating it). With nothing typed, add a blank one and open it in the register to fill in.
+  $('[data-asm-plus]', ed).addEventListener('click', () => {
+    const q = inp.value.trim();
+    if (q) {
+      const same = asmList().find((a) => (a.statement || '').trim().toLowerCase() === q.toLowerCase());
+      return pick(same ? { id: same.id } : { create: q });
+    }
+    let a;
+    mutate(() => { a = asmCreate('');
+      asmSetLink(n, a.id, true); });
+    S.asmFilter = asmNoFilter();
+    openAssumptions(a.id);
+    $('#asmPanel [data-af=statement]')?.focus();
+  });
+  inp.addEventListener('input', () => { active = 0; show(); });
+  inp.addEventListener('focus', show);
+  inp.addEventListener('blur', () => setTimeout(hide, 120));
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (box.hidden) return show();
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % Math.max(1, items.length);
+      show();
+    } else if (e.key === 'Enter') { e.preventDefault();
+      pick(items[active]); } else if (e.key === 'Escape') hide();
+  });
+  box.addEventListener('mousedown', (e) => {
+    const o = e.target.closest('[data-i]');
+    if (!o) return;
+    e.preventDefault();
+    pick(items[+o.dataset.i]);
+  });
+  if (renderEditor.focusAsm) { renderEditor.focusAsm = false;
+    inp.focus(); }
+}
+
 // ======================================================================= component editor
 function renderEditor(n) {
   const ed = $('#editor');
@@ -1439,7 +2031,7 @@ function renderEditor(n) {
   const custom = Object.keys(attrs).filter((k) => !known.has(k));
   const openState = renderEditor.open || (renderEditor
 .open = { 'General': true, 'Safety & certification': true, 'Direct effort': true, 'Existing baseline': true,
-    'Modification of existing': true, 'New development': true });
+    'Modification of existing': true, 'New development': true, 'Assumptions': true });
   let html = '';
   for (const [sec, params] of sections) {
     html +=
@@ -1459,6 +2051,11 @@ function renderEditor(n) {
     if (DEPENDENCIES().has(key)) applyConditions(ed, attrs);
   };
   applyConditions(ed, attrs);
+  // Assumptions sit full width under the KPI summary rather than in the form.
+  const asmBox = $('#asmBox');
+  asmBox.innerHTML = asmSectionHtml(n, openState.Assumptions);
+  $('details', asmBox).addEventListener('toggle', (e) => { openState.Assumptions = e.target.open; });
+  bindAsmSection(asmBox, n);
   for (const p of S.schema) {
     const f = $(`.field[data-key="${CSS.escape(p.key)}"]`, ed);
     if (!f) continue;
@@ -2032,6 +2629,8 @@ async function loadProject(project, file) {
   buildIndex();
   if (want && S.idx.has(want)) { S.sel = new Set([want]);
     S.primary = want; }
+  S.view = want === 'assumptions' ? 'assumptions' : 'node';
+  S.asmSel = null;
   await loadSchema();
   renderAll();
   scheduleEstimate(0);
@@ -2051,6 +2650,7 @@ function initChrome() {
     else if (a === 'undo') undo();
     else if (a === 'redo') redo();
     else if (a === 'settings') settingsDialog();
+    else if (a === 'assumptions') S.view === 'assumptions' ? select(S.primary) : openAssumptions();
     else if (a === 'add-group') addNode('group');
     else if (a === 'add-component') addNode('component');
     else if (a === 'expand-all') setAllExpanded(true);
