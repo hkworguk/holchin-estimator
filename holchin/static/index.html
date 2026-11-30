@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holchin Estimator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232a78d6'/%3E%3Cpath d='M6 24 L13 12 L19 19 L26 8' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+<script>
+  // Apply the saved theme before first paint to avoid a flash of the wrong colours.
+  try { var t = localStorage.getItem('holchin-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (_) {}
+</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--series-1)"/><path d="M6 24 L13 12 L19 19 L26 8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>Holchin Estimator</span>
+  </div>
+  <input id="projectName" class="project-name" aria-label="Project name" spellcheck="false">
+  <div class="toolbar">
+    <button data-act="new" title="New project">New</button>
+    <button data-act="import" title="Open a YAML file from your computer">Open…</button>
+    <button data-act="save" class="primary" title="Save to project file (Ctrl+S)">Save</button>
+    <button data-act="saveas" title="Save to a file path on the server machine">Save as…</button>
+    <button data-act="download" title="Download project as YAML">Download</button>
+    <span class="sep"></span>
+    <button data-act="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+    <button data-act="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+    <span class="sep"></span>
+    <button data-act="settings" title="Model calibration and settings">Settings</button>
+    <a class="btn" id="helpLink" href="help.html" target="_blank" rel="noopener" title="User guide (F1)">Help</a>
+    <div class="seg theme-seg" role="radiogroup" aria-label="Colour theme">
+      <button data-theme-mode="light" role="radio" title="Light theme" aria-label="Light theme">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6 13 13M3 13l1.4-1.4M11.6 4.4 13 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+      <button data-theme-mode="dark" role="radio" title="Dark theme" aria-label="Dark theme">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      </button>
+      <button data-theme-mode="system" role="radio" title="Match system setting" aria-label="System theme">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 14.5h5M8 11.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+  <div id="status" class="status"></div>
+  <input type="file" id="fileInput" accept=".yaml,.yml,text/yaml" hidden>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="sidebar">
+    <div class="tree-tools">
+      <button data-act="add-group" title="Add group inside the selected group">＋ Group</button>
+      <button data-act="add-component" title="Add component inside the selected group">＋ Component</button>
+      <button data-act="expand-all" title="Expand all" aria-label="Expand all">⊞</button>
+      <button data-act="collapse-all" title="Collapse all" aria-label="Collapse all">⊟</button>
+    </div>
+    <input id="treeFilter" class="tree-filter" placeholder="Filter…" aria-label="Filter tree">
+    <div id="tree" class="tree" role="tree" tabindex="0"></div>
+    <div class="tree-hint">Drag to move · Ctrl/⌘-click to multi-select · Right-click for more · F2 rename</div>
+  </aside>
+  <div class="resizer" id="resizer" aria-hidden="true"></div>
+  <main id="main" class="main"></main>
+</div>
+
+<div id="tooltip" class="tooltip" role="tooltip"></div>
+<div id="menu" class="menu" role="menu"></div>
+<div id="modal" class="modal-backdrop" hidden><div class="modal" role="dialog" aria-modal="true"></div></div>
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
