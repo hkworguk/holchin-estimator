@@ -18,6 +18,8 @@ match what the tool actually calculates:
     {{hours_per_year:default}}          hours per PM x 12
     {{kpi_table}}                       HTML table rows built from the KPI tooltips
     {{standards_table}}                 HTML table rows: every standard, level and effort multiplier
+    {{activities_table}}                HTML table rows: activity shares and uplift weights
+    {{credit_table}}                    HTML table rows: certification credit floors for existing code
 
 An unresolved placeholder renders as ``[[missing: ...]]`` (and the tests fail on it).
 The file is re-read automatically when it changes, so help can be edited without a restart.
@@ -213,8 +215,21 @@ def render(text: str, settings: dict, as_html: bool = False) -> str:
                     head = (f"<td rowspan=\"{len(levels)}\"><b>{html.escape(std.get('name', ''))}</b><div class=\"muted\">"
                             f"{html.escape(std.get('scope', ''))}</div><div class=\"muted\" style=\"font-size:12px\">"
                             f"{html.escape(std.get('source', ''))}</div></td>") if i == 0 else ""
-                    rows.append(f"<tr>{head}<td>{html.escape(lvl.get('label', ''))}</td><td class=\"num\">{rng}</td></tr>")
+                    sched = f"×{fmt(lvl['schedule'])}" if lvl.get("schedule") is not None else ""
+                    hrs = fmt(lvl["verification_hours_per_requirement"]) \
+                        if lvl.get("verification_hours_per_requirement") is not None else ""
+                    rows.append(f"<tr>{head}<td>{html.escape(lvl.get('label', ''))}</td><td class=\"num\">{rng}</td>"
+                                f"<td class=\"num\">{sched}</td><td class=\"num\">{hrs}</td></tr>")
             return "".join(rows)
+        elif name == "activities_table":
+            acts = settings.get("activities") or []
+            total = sum(float(a.get("share") or 0) for a in acts) or 1
+            return "".join(f"<tr><td>{html.escape(a.get('name', ''))}</td><td class=\"num\">{fmt(round(float(a.get('share') or 0) / total * 100, 1))}%</td>"
+                           f"<td class=\"num\">{fmt(a.get('uplift_weight', 1))}</td></tr>" for a in acts)
+        elif name == "credit_table":
+            return "".join(f"<tr><td>{html.escape(c.get('name', ''))}</td><td class=\"num\">{fmt(c.get('min_dm', 0))}%</td>"
+                           f"<td class=\"num\">{fmt(c.get('min_cm', 0))}%</td><td class=\"num\">{fmt(c.get('min_im', 0))}%</td></tr>"
+                           for c in settings.get("certification_credit") or [])
         elif name == "kpi_table":
             kpi = ((content().get("ui") or {}).get("kpi") or {})
             return "".join(f"<tr><td>{html.escape(k)}</td><td>{html.escape(render(v.get('tip', ''), settings))}</td></tr>"

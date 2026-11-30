@@ -114,8 +114,24 @@ DEF STAN 00-055, add an entry in the project YAML. No code change is needed.
 - **Calibration:** `python3 -m holchin.validate` reports accuracy per standard and level, and a
   suggested multiplier for each level, from components that record `actual_effort_pm`.
 
-Stage 2, which splits effort into activities (verification, CM/QA, certification…) with
-per-level uplifts, is planned but not built.
+**Where the effort goes (activities).** Effort is split across lifecycle activities
+(`settings.activities`, edited in Settings → Activities): requirements, design, code, integration
+& test, verification, CM & QA, management, and certification. A standard's extra effort is
+spread across them by each activity's *uplift weight*, so it lands mostly in verification and
+assurance. The total still equals the level's multiplier. A level can instead give explicit
+per-activity uplifts (`levels.<L>.activities`), whose share-weighted sum then defines its
+multiplier. The **Effort by activity** chart compares each activity with and without standards,
+for components and groups.
+
+- **Verification floor:** each level sets verification hours per requirement. For components
+  with a standard, verification is at least (new + modified existing requirements) × hours ÷
+  hours per PM.
+- **Schedule factor per level:** a group uses its most stringent child's factor.
+- **Certification credit for existing code:** *Certification evidence for existing code*
+  sets minimum DM / CM / IM when a standard applies (`settings.certification_credit`).
+
+All stage 2 defaults (shares, weights, hours, schedule factors, credit minimums) are
+placeholders to calibrate from your own data.
 
 ## Validating against actuals
 

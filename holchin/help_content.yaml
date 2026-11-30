@@ -116,6 +116,18 @@ parameters:
       Direct effort is not grown, multiplied by drivers or standards, or converted from size - it's added to the roll-up as entered, with its range sampled in the simulation.
       Right-click a group > 'Add certification items' to create these from a standard's template.
 
+  existing_certification:
+    help: "Only applies when the component has a safety standard."
+    tip: |-
+      What certification evidence the existing code already has. When a standard applies, it sets minimum Design / Code / Integration modified percentages, because reused code must earn certification credit at this component's level:
+      - Certified at this level or higher: no minimum - reuse as normal.
+      - Certified at a lower level, developed to a process, no evidence, or COTS: increasing minimums (see Settings > Standards). For example, 'No certification evidence' means re-verifying all of it (IM at least 100%).
+      Your own DM / CM / IM still apply if they're higher. The minimums are placeholders: calibrate them.
+  effort_activity:
+    help: "Which activity this effort is reported under in the activity breakdown."
+    tip: |-
+      Direct-effort items (plans, audits, safety cases) don't go through the size equation, so say which lifecycle activity they belong to. It only affects the 'Effort by activity' chart, not the total.
+
 drivers:
   complexity: |-
     How hard the software is to design and build: control logic, maths, device I/O, data management and user interface. Very Low = simple data entry; High = real-time, distributed or heavy numerics; Extra High = hard real-time with complex scheduling or safety-critical algorithms.
@@ -191,6 +203,10 @@ ui:
       tip: |-
         Recorded actual effort from the custom attribute actual_effort_pm, compared with the most-likely estimate. For a group, only components with actuals are counted.
   cards:
+    activities:
+      anchor: standards-activities
+      tip: |-
+        Most-likely effort for each lifecycle activity. Solid bars include the component's standards; lighter bars show the same work without them, so the difference is where certification effort goes - mostly verification, CM & QA and integration & test. The total equals the estimate.
     contrib:
       anchor: read-contribution
       tip: |-
@@ -255,6 +271,14 @@ ui:
       anchor: standards-combining
       tip: |-
         When a component has several standards, the largest factor counts in full and each other standard adds this share of its uplift (0 = ignore the others, 1 = multiply them all). They share most activities, so the default is {{default:standards_overlap}}.
+    activities:
+      anchor: standards-activities
+      tip: |-
+        How baseline effort splits across activities (share) and where a standard's extra effort lands (uplift weight). Shares are normalised to 100%. Placeholders: calibrate from your own effort-by-activity history.
+    certification_credit:
+      anchor: standards-credit
+      tip: |-
+        Minimum Design / Code / Integration modified percentages for existing code, by the certification evidence it has, applied when a standard is set. Edit in the YAML tab (settings.certification_credit).
     standards:
       anchor: standards
       tip: |-
@@ -609,8 +633,10 @@ guide:
         <p>Safety standards change an estimate a lot more than the generic COCOMO reliability driver suggests (at most
         ×{{default:multipliers.reliability.options.Very High}}). The extra effort is mostly <b>not more code</b>: it's verification
         (requirements-based testing and structural coverage), reviews and analyses, traceability, independence of verification,
-        configuration management and quality assurance, and certification artefacts and liaison. Stage 1 of the model applies this
-        as a calibratable multiplier per level. A later stage will split effort into activities to show where it goes.</p>
+        configuration management and quality assurance, and certification artefacts and liaison. The model applies each level as a
+        calibratable effort multiplier, then shows <a href="#standards-activities">where that extra effort goes</a> by lifecycle
+        activity, adds a <a href="#standards-verification">per-requirement verification floor</a>, a
+        <a href="#standards-schedule">schedule factor</a>, and <a href="#standards-credit">certification credit</a> rules for reused code.</p>
       sections:
         - id: standards-do178c
           title: DO-178C Design Assurance Levels
@@ -642,7 +668,7 @@ guide:
             <p>Effort multipliers as low / most likely / high, relative to good non-certified practice (×1). The values for
             ECSS-Q-ST-80C, IEC 61508 and ISO 26262 are <b>uncalibrated placeholders</b>, set by analogous severity to DO-178C.</p>
             <div class="tbl-wrap"><table>
-              <thead><tr><th>Standard</th><th>Level / supplement</th><th>Effort multiplier</th></tr></thead>
+              <thead><tr><th>Standard</th><th>Level / supplement</th><th>Effort multiplier</th><th>Schedule</th><th>Verification h / req</th></tr></thead>
               <tbody>{{standards_table}}</tbody>
             </table></div>
         - id: standards-combining
@@ -655,6 +681,51 @@ guide:
             <pre>combined = largest × Π others (1 + overlap × (factor − 1))      overlap = {{setting:standards_overlap}}</pre>
             <p>For example, DO-178C B (×1.70) with IEC 61508 SIL 2 (×1.55) gives 1.70 × (1 + {{setting:standards_overlap}} × 0.55).
             Change the overlap in Settings → Standards.</p>
+        - id: standards-activities
+          title: Where the extra effort goes
+          body: |
+            <p>Effort is split across lifecycle activities. Without a standard each activity gets its <b>share</b> of the effort; a
+            standard's extra effort is then spread across the activities by their <b>uplift weight</b>, so most of it lands in verification,
+            CM &amp; QA, and integration &amp; test rather than in coding. The total still equals the level's multiplier: the activities
+            show <i>where</i> it goes. The <b>Effort by activity</b> chart compares each activity with and without the standards, for a
+            component or any group.</p>
+            <div class="tbl-wrap"><table>
+              <thead><tr><th>Activity</th><th>Share of baseline effort</th><th>Uplift weight</th></tr></thead>
+              <tbody>{{activities_table}}</tbody>
+            </table></div>
+            <p>Edit these in Settings → Activities. A level can instead give its own per-activity uplifts under
+            <code>settings.standards.&lt;standard&gt;.levels.&lt;level&gt;.activities</code> (for example
+            <code>{Verification &amp; coverage: 3.2, CM &amp; QA: 2.1}</code>, with unlisted activities at ×1). The level's multiplier is
+            then their share-weighted sum, so calibrating by activity calibrates the total too.</p>
+            <div class="callout warn-c">The shares and weights are <b>placeholders</b>. If you have effort-by-activity data from completed
+            projects (timesheet codes, for example), use it.</div>
+        - id: standards-verification
+          title: Per-requirement verification floor
+          body: |
+            <p>Verification effort under a standard scales with the number of requirements to verify, not just with code size. Each level
+            sets a minimum number of <b>verification hours per requirement</b> (see the table above). For a component with a standard, the
+            verification activity is at least (new requirements + modified existing requirements) × hours per requirement ÷
+            {{setting:hours_per_pm}} h per person-month. If that's more than the share-based figure, it replaces it and the total rises.
+            The activity chart says when the floor applies.</p>
+            <p>It mostly matters for requirement-heavy, code-light components. Enter requirement counts even when sizing by SLOC so the
+            floor can apply.</p>
+        - id: standards-schedule
+          title: Schedule factor
+          body: |
+            <p>Independent verification and authority audits add calendar time as well as effort. Each level has a <b>schedule factor</b>
+            applied to the component's duration. A group's schedule comes from its total effort, stretched by its <b>most stringent</b>
+            child's factor, because the most assured component usually paces the programme.</p>
+        - id: standards-credit
+          title: Certification credit for existing code
+          body: |
+            <p>Reused code only earns certification credit if its lifecycle evidence is good enough for this component's level. Set
+            <b>Certification evidence for existing code</b> (in Modification of existing). When a standard applies, it sets minimum Design /
+            Code / Integration modified percentages; your own values still apply if they're higher.</p>
+            <div class="tbl-wrap"><table>
+              <thead><tr><th>Evidence</th><th>Minimum DM</th><th>Minimum CM</th><th>Minimum IM</th></tr></thead>
+              <tbody>{{credit_table}}</tbody>
+            </table></div>
+            <p class="muted">Placeholders: edit <code>settings.certification_credit</code> in Settings → YAML.</p>
         - id: standards-overheads
           title: Certification overhead items
           body: |
