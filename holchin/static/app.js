@@ -22,6 +22,7 @@ const S = {
   sel: new Set(),
   primary: ROOT,
   dirty: false,
+  saved: null, // snapshot of the project as last loaded/saved (null = never saved: always dirty)
   filter: '',
   metric: 'effort_pm',
   undo: [],
@@ -153,7 +154,7 @@ function mutate(fn, { coalesce = null, tree = true, main = false } = {}) {
   S.lastCoalesce = coalesce;
   S.lastTime = now;
   fn();
-  S.dirty = true;
+  refreshDirty();
   buildIndex();
   if (tree) renderTree();
   if (main) renderMain();
@@ -177,7 +178,7 @@ function redo() {
   afterChangeAll();
 }
 async function afterChangeAll() {
-  S.dirty = true;
+  refreshDirty();
   buildIndex();
   await loadSchema();
   renderAll();
@@ -230,6 +231,20 @@ async function runEstimate() {
   }
 }
 
+// ======================================================================= dirty tracking
+// Compare with the last-saved snapshot rather than just flagging edits, so undoing back to the
+// saved state makes the project clean again. Expand/collapse state is ignored: it's view state.
+const saveKey = (project) => JSON.stringify(project, (k, v) => (k === 'expanded' ? undefined : v));
+
+function markSaved(snapshot = saveKey(S.project)) {
+  S.saved = snapshot;
+  refreshDirty();
+}
+
+function refreshDirty() {
+  S.dirty = S.saved === null || saveKey(S.project) !== S.saved;
+}
+
 // ======================================================================= status bar
 function renderStatus() {
   const f = S.file ? S.file.split(/[\\/]/).pop() : 'unsaved';
@@ -237,6 +252,11 @@ function renderStatus() {
     (S.busy ? '<span class="busy">● computing…</span>' : (S.iterations ?
       `<span>${fmtN(S.iterations)} Monte Carlo runs</span>` : '')) +
     `<span class="${S.dirty ? 'dirty' : ''}" title="${esc(S.file || 'Not saved to a file yet')}"><span class="dot"></span>${esc(f)}${S.dirty ? ' — unsaved changes' : ''}</span>`;
+  const save = $('[data-act=save]');
+  if (save) {
+    save.disabled = !S.dirty;
+    save.title = S.dirty ? `Save to ${S.file || 'a file'} (Ctrl+S)` : 'No changes to save';
+  }
   $('[data-act=undo]').disabled = !S.undo.length;
   $('[data-act=redo]').disabled = !S.redo.length;
   document.title = (S.dirty ? '• ' : '') + (S.project.project?.name || 'Project') + ' — Holchin Estimator';
@@ -1510,9 +1530,10 @@ function confirmDiscard() { return !S.dirty || confirm('You have unsaved changes
 
 async function doSave(path) {
   try {
+    const snapshot = saveKey(S.project); // edits made while the save is in flight stay unsaved
     const r = await api('/api/save', { project: S.project, path: path || S.file });
     S.file = r.file;
-    S.dirty = false;
+    markSaved(snapshot);
     renderStatus();
     toast('Saved to ' + r.file);
     return true;
@@ -1560,7 +1581,8 @@ async function importFile(file) {
     const text = await file.text();
     const r = await api('/api/parse', text, { raw: true });
     await loadProject(r.project, null);
-    S.dirty = true;
+    S.saved = null; // uploaded through the browser: not saved to a file yet
+    refreshDirty();
     renderStatus();
     toast(`Loaded ${file.name} — use Save as to choose where to save`);
   } catch (e) { toast('Could not read YAML: ' + e.message, true); }
@@ -1751,7 +1773,7 @@ async function loadProject(project, file) {
   S.project.project = S.project.project || { name: 'Untitled' };
   S.undo = [];
   S.redo = [];
-  S.dirty = false;
+  markSaved();
   S.results = {};
   const want = decodeURIComponent(location.hash.slice(1));
   S.sel = new Set([ROOT]);
@@ -1801,7 +1823,8 @@ function initChrome() {
     }
     if (e.key === 'Escape') hideTip();
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault();
-      S.file ? doSave() : saveAsDialog(); } else if (mod && !inField && e.key.toLowerCase() === 'z') { e
+      if (!S.dirty) toast('No changes to save');
+      else S.file ? doSave() : saveAsDialog(); } else if (mod && !inField && e.key.toLowerCase() === 'z') { e
         .preventDefault();
       e.shiftKey ? redo() : undo(); } else if (mod && !inField && e.key.toLowerCase() === 'y') { e.preventDefault();
       redo(); } else if (e.key === 'Escape') hideMenu();

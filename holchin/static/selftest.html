@@ -1,7 +1,7 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><link rel="stylesheet" href="app.css"></head>
 <body>
-<header class="topbar"><input id="projectName"><div class="toolbar"><button data-act="undo">u</button><button data-act="redo">r</button></div><div id="status"></div><input type="file" id="fileInput" hidden></header>
+<header class="topbar"><input id="projectName"><div class="toolbar"><button data-act="save">s</button><button data-act="undo">u</button><button data-act="redo">r</button></div><div id="status"></div><input type="file" id="fileInput" hidden></header>
 <div class="layout"><aside class="sidebar" id="sidebar"><input id="treeFilter"><div id="tree" class="tree" tabindex="0"></div></aside><div class="resizer" id="resizer"></div><main id="main" class="main"></main></div>
 <div id="tooltip" class="tooltip"></div><div id="menu" class="menu"></div><div id="modal" class="modal-backdrop" hidden><div class="modal"></div></div><div id="toast" class="toast"></div>
 <pre id="out" style="position:fixed;inset:0;background:#fff;color:#000;z-index:999;margin:0;padding:20px;font:14px monospace;white-space:pre-wrap"></pre>
@@ -23,6 +23,20 @@ async function settle() { await wait(50); for (let i = 0; i < 100 && (S.busy || 
       await wait(1500);
       await settle();
       ok(Object.keys(S.results).length === S.idx.size, 'results for all nodes: ' + Object.keys(S.results).length);
+      // Save button: enabled only when there are unsaved changes
+      const saveBtn = document.querySelector('[data-act="save"]');
+      ok(saveBtn.disabled && !S.dirty, 'save disabled when nothing has changed');
+      const firstGroup = S.project.tree.find((n) => n.type === 'group');
+      toggle(firstGroup.id); toggle(firstGroup.id);
+      ok(saveBtn.disabled, 'expanding / collapsing does not count as a change');
+      const origName = S.project.project.name;
+      mutate(() => { S.project.project.name = origName + ' (edited)'; });
+      ok(!saveBtn.disabled && S.dirty, 'save enabled after an edit');
+      undo(); await wait(300);
+      ok(saveBtn.disabled && !S.dirty, 'save disabled again after undoing back to the saved state');
+      redo(); await wait(300);
+      ok(!saveBtn.disabled, 'save enabled again after redo');
+      undo(); await wait(300);
       const byName = (n) => { let f;
         S.idx.forEach((v) => { if (v.node.name === n) f = v.node; }); return f; };
       // Pick test nodes by tree position, not name, so editing examples/sample.yaml doesn't break the test.
