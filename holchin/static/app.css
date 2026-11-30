@@ -183,6 +183,9 @@ mark { background: color-mix(in srgb, var(--warning) 40%, transparent); color: i
 .chart text { fill: var(--text-secondary); font-size: 11px; font-family: var(--font); }
 .chart .t-primary { fill: var(--text-primary); font-weight: 600; }
 .chart .t-muted { fill: var(--text-muted); }
+/* label halo: masks any line that passes behind the text */
+.chart text.halo { paint-order: stroke; stroke: var(--surface-1); stroke-width: 4px; stroke-linejoin: round; }
+.chart text.halo tspan { paint-order: stroke; stroke: var(--surface-1); stroke-width: 4px; stroke-linejoin: round; }
 .chart .grid line { stroke: var(--grid); }
 .chart .axis line, .chart .axis path { stroke: var(--axis); }
 .chart .hit { fill: transparent; cursor: crosshair; }
@@ -269,6 +272,8 @@ table.pts td.em { font-weight: 650; }
 .help-link:hover, .help-link:focus-visible { background: var(--accent); color: #fff; }
 .sec-title { display: inline-flex; align-items: center; }
 .kpi .lbl { display: flex; align-items: center; }
+.kpi-star { display: inline-flex; margin-right: 5px; }
+.star-icon, .chart svg.star-icon { display: inline-block; vertical-align: -1px; margin-right: 4px; }
 .card h3 .info + .help-link, .sec-title .info + .help-link { margin-left: 3px; }
 a.btn {
   display: inline-block; background: var(--surface-1); border: 1px solid var(--border); border-radius: 7px;

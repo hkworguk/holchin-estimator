@@ -885,7 +885,9 @@ function actualKpi(r, n) {
 }
 const kpi = (l, v, s) => {
   const tip = (helpEntry('kpi', l.replace(/ \(.*\)$/, '')).tip) || helpEntry('kpi', l).tip;
-  return `<div class="kpi"><div class="lbl">${esc(l)}${infoIcon(tip, l)}</div><div class="val">${esc(v)}</div><div class="sub">${esc(s)}</div></div>`;
+  const star = HEADLINE_LABELS.has(l) ?
+    `<span class="kpi-star" title="Marked with a star on the three-point chart">${starIcon(12)}</span>` : '';
+  return `<div class="kpi"><div class="lbl">${star}${esc(l)}${infoIcon(tip, l)}</div><div class="val">${esc(v)}</div><div class="sub">${esc(s)}</div></div>`;
 };
 
 // Chart card with an (i) "how to read this" tip and a link to the guide section.
@@ -1113,17 +1115,57 @@ function bindSCurve(el, r, m) {
     hideTip(); });
 }
 
+// The headline figures in the summary tiles, per measure: [tile label, statistic]. The three-point chart
+// marks these with an orange star, and the matching tiles carry the same star.
+const HEADLINES = {
+  effort_pm: [['Effort P50', 'p50'], ['Effort P80', 'p80']],
+  cost: [['Cost P80', 'p80']],
+  schedule_months: [['Schedule P50', 'p50']],
+  esloc: [['Size (likely)', 'likely']],
+};
+const HEADLINE_LABELS = new Set(Object.values(HEADLINES).flat().map(([l]) => l));
+const starPath = (r = 7) => Array.from({ length: 10 }, (_, i) => {
+  const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? r * 0.45 : r;
+  return `${i ? 'L' : 'M'}${(rad * Math.cos(a)).toFixed(2)},${(rad * Math.sin(a)).toFixed(2)}`;
+}).join('') + 'Z';
+const starIcon = (size = 12) =>
+  `<svg class="star-icon" width="${size}" height="${size}" viewBox="-8 -8 16 16" aria-hidden="true"><path d="${starPath(7)}" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="1.2"/></svg>`;
+
 function chartThree(r, m, W) {
   const P = r.points,
     st = r.mc[m].stats,
     fmt = METRICS[m];
-  const H = 132,
-    M = { l: 16, r: 16 },
-    axisY = 78;
+  const heads = (HEADLINES[m] || []).map(([l, k]) => [l, k === 'likely' ? P.likely[m] : st[k]]);
+  const M = { l: 16, r: 16 };
   const vals = [P.low[m], P.likely[m], P.pert[m], P.high[m], st.p5, st.p95];
   const [lo, hi] = spanDomain(Math.min(...vals), Math.max(...vals));
   const pad = (hi - lo) * 0.06;
   const x = scale(lo - pad, hi + pad, M.l, W - M.r);
+
+  // All labels sit above the plot: the headline stars (summary-tile figures) first, so they get the lowest
+  // rows, then low / likely / PERT / high. A label moves up a row when it would overlap one already placed.
+  const items = [
+    ...heads.map(([l, v]) => ({ l, v, head: true })),
+    ...[['Low', P.low[m], 'M-5,0L0,-5L5,0L0,5Z'], ['Likely', P.likely[m], 'circle'],
+      ['PERT', P.pert[m], 'M-5.5,4L0,-5L5.5,4Z'], ['High', P.high[m], 'M-5,0L0,-5L5,0L0,5Z']]
+      .sort((a, b) => a[1] - b[1]).map(([l, v, shape]) => ({ l, v, shape })),
+  ];
+  const placed = [];
+  for (const it of items) {
+    it.px = x(it.v);
+    const w = (it.l.length + fmt.fmt(it.v).length + 1) * 6.3;
+    it.anchor = it.px < w / 2 + 4 ? 'start' : it.px > W - w / 2 - 4 ? 'end' : 'middle';
+    const x0 = it.anchor === 'start' ? it.px : it.anchor === 'end' ? it.px - w : it.px - w / 2;
+    it.span = [x0 - 6, x0 + w + 6];
+    // labels on the same row must not overlap; leader lines may pass behind labels (they're masked by a halo)
+    it.row = 0;
+    while (placed.some((p) => p.row === it.row && p.span[0] < it.span[1] && it.span[0] < p.span[1])) it.row++;
+    placed.push(it);
+  }
+  const maxRow = Math.max(0, ...placed.map((p) => p.row));
+  const axisY = 58 + maxRow * 15, // room for every label row above the plot
+    starY = axisY - 21;           // stars sit just above the bands (which span axisY +/- 11)
+  const labelY = (row) => axisY - 38 - row * 15;
   let g = '';
   const xt = niceTicks(lo - pad, hi + pad, Math.max(3, Math.floor(W / 100)));
   g += `<g class="axis"><line x1="${M.l}" x2="${W - M.r}" y1="${axisY}" y2="${axisY}"/></g>`;
@@ -1141,33 +1183,29 @@ function chartThree(r, m, W) {
     );
   g +=
     `<line x1="${x(st.p50)}" x2="${x(st.p50)}" y1="${axisY - 15}" y2="${axisY + 15}" stroke="var(--series-1)" stroke-width="3" stroke-linecap="round" ${tipAttr(`<b>MC P50</b> ${fmt.fmt(st.p50)}`)}/>`;
-  // markers
-  const marks = [
-    ['Low', P.low[m], 'M-5,0L0,-5L5,0L0,5Z'],
-    ['Likely', P.likely[m], 'circle'],
-    ['PERT', P.pert[m], 'M-5.5,4L0,-5L5.5,4Z'],
-    ['High', P.high[m], 'M-5,0L0,-5L5,0L0,5Z']
-  ];
-  // label placement: alternate above rows to avoid collisions
-  const placed = [];
-  marks.sort((a, b) => a[1] - b[1]).forEach(([l, v, shape]) => {
-    const px = x(v);
-    let row = 0;
-    while (placed.some((p) => p.row === row && Math.abs(p.x - px) < 92)) row++;
-    placed.push({ x: px, row });
-    const ly = axisY - 26 - row * 15;
-    g += `<line x1="${px}" x2="${px}" y1="${ly + 3}" y2="${axisY - 7}" stroke="var(--border-strong)"/>`;
-    const sh = shape === 'circle' ?
-      `<circle r="5.5" fill="var(--text-primary)" stroke="var(--surface-1)" stroke-width="2"/>` :
-      `<path d="${shape}" fill="var(--text-primary)" stroke="var(--surface-1)" stroke-width="1.5"/>`;
-    g +=
-      `<g transform="translate(${px},${axisY})" ${tipAttr(`<b>${l}</b> ${fmt.fmt(v)}`)}><circle r="10" fill="transparent"/>${sh}</g>`;
-    const anchor = px < 60 ? 'start' : px > W - 60 ? 'end' : 'middle';
-    g +=
-      `<text x="${px}" y="${ly}" text-anchor="${anchor}"><tspan class="t-primary">${l}</tspan> ${fmt.fmt(v)}</text>`;
-  });
+  // point markers on the axis, then the headline stars above the bands, each with a leader up to its label.
+  // Labels are drawn last, with a surface-coloured halo, so leader lines passing behind them don't cut the text.
+  let labels = '';
+  for (const it of placed) {
+    const ly = labelY(it.row);
+    if (it.head) {
+      // dashed orange line from the label, through the star, down across the bands to the exact value
+      g += `<line x1="${it.px}" x2="${it.px}" y1="${ly + 3}" y2="${axisY + 11}" stroke="var(--series-2)" stroke-width="1.5" stroke-dasharray="3 2"/>`;
+      g += `<g transform="translate(${it.px},${starY})" ${tipAttr(`<b>${esc(it.l)}</b> ${fmt.fmt(it.v)}<div class="tt-row"><span>Shown in the summary tiles</span><span></span></div>`)}>` +
+        `<circle r="11" fill="transparent"/><path d="${starPath(8)}" fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="1.5"/></g>`;
+    } else {
+      g += `<line x1="${it.px}" x2="${it.px}" y1="${ly + 3}" y2="${axisY - 7}" stroke="var(--border-strong)"/>`;
+      const sh = it.shape === 'circle' ?
+        `<circle r="5.5" fill="var(--text-primary)" stroke="var(--surface-1)" stroke-width="2"/>` :
+        `<path d="${it.shape}" fill="var(--text-primary)" stroke="var(--surface-1)" stroke-width="1.5"/>`;
+      g += `<g transform="translate(${it.px},${axisY})" ${tipAttr(`<b>${it.l}</b> ${fmt.fmt(it.v)}`)}><circle r="10" fill="transparent"/>${sh}</g>`;
+    }
+    labels += `<text class="halo" x="${it.px}" y="${ly}" text-anchor="${it.anchor}"><tspan class="t-primary">${esc(it.l)}</tspan> ${fmt.fmt(it.v)}</text>`;
+  }
+  g += labels;
+  const H = axisY + 36;
   return `<svg width="${W}" height="${H}" role="img" aria-label="Three-point estimate">${g}</svg>
-    <div class="legend"><span><i style="background:var(--series-1-mid)"></i>MC P10–P90</span><span><i style="background:var(--series-1-soft)"></i>MC P5–P95</span><span><i style="background:var(--series-1);width:3px"></i>MC P50</span><span>◆ low / high · ● likely · ▲ PERT (L+4M+H)/6</span></div>`;
+    <div class="legend"><span><i style="background:var(--series-1-mid)"></i>MC P10–P90</span><span><i style="background:var(--series-1-soft)"></i>MC P5–P95</span><span><i style="background:var(--series-1);width:3px"></i>MC P50</span><span>◆ low / high · ● likely · ▲ PERT (L+4M+H)/6</span>${heads.length ? `<span>${starIcon(12)} headline figure from the summary tiles</span>` : ''}</div>`;
 }
 
 function chartComposition(r, W) {

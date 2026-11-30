@@ -214,7 +214,7 @@ ui:
     three:
       anchor: read-three-point
       tip: |-
-        Diamonds: estimates with every input at its low or high (extremes, rarely all happen together). Dot: all inputs most likely. Triangle: PERT mean. Shaded bands: where the Monte Carlo results fall (darker = P10-P90). Use the buttons to switch measure.
+        Diamonds: estimates with every input at its low or high (extremes, rarely all happen together). Dot: all inputs most likely. Triangle: PERT mean. Shaded bands: where the Monte Carlo results fall (darker = P10-P90). Orange stars above the bands: the headline figures from the summary tiles (for effort, P50 and P80), marked with the same star on the tiles. Use the buttons to switch measure.
     hist:
       anchor: read-histogram
       tip: |-
@@ -568,6 +568,9 @@ guide:
               <li><b>● Likely:</b> every input at its most likely value. <b>▲ PERT:</b> every input at its PERT mean.</li>
               <li><b>Shaded bands:</b> where the simulated outcomes actually fall: darker for P10–P90, lighter for P5–P95. The
                 <b>blue tick</b> is the simulated P50.</li>
+              <li><b><span style="color:var(--series-2)">★</span> Orange stars</b> (just above the bands, with a dashed line down to the exact value): the headline figures shown in the
+                <a href="#read-kpis">summary tiles</a> for the selected measure: Effort P50 and P80, Cost P80, Schedule P50, or the
+                likely size. The same star appears on those tiles, so you can see where the figure you'd quote sits within the range.</li>
             </ul>
             <p>It's normal for the simulated P50 to sit <i>above</i> the most likely value, because ranges skew high and effort grows faster than size.</p>
         - id: read-histogram
