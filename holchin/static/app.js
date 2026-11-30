@@ -1205,7 +1205,7 @@ function chartThree(r, m, W) {
   g += labels;
   const H = axisY + 36;
   return `<svg width="${W}" height="${H}" role="img" aria-label="Three-point estimate">${g}</svg>
-    <div class="legend"><span><i style="background:var(--series-1-mid)"></i>MC P10–P90</span><span><i style="background:var(--series-1-soft)"></i>MC P5–P95</span><span><i style="background:var(--series-1);width:3px"></i>MC P50</span><span>◆ low / high · ● likely · ▲ PERT (L+4M+H)/6</span>${heads.length ? `<span>${starIcon(12)} headline figure from the summary tiles</span>` : ''}</div>`;
+    <div class="legend"><span><i style="background:var(--series-1-mid)"></i>MC P10–P90</span><span><i style="background:var(--series-1-soft)"></i>MC P5–P95</span><span><i style="background:var(--series-1);width:3px"></i>MC P50</span><span>◆ low / high · ● likely · ▲ PERT (L+4M+H)/6</span>${heads.length ? `<span>${starIcon(12)} headline figure from the summary</span>` : ''}</div>`;
 }
 
 function chartComposition(r, W) {

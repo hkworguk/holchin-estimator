@@ -139,6 +139,8 @@ tree:
                   level: D
                   supplements: [do332]
               direct_effort_pm: {low: 0, likely: 0, high: 0}
+              effort_activity: Certification & liaison
+              existing_certification: Certified at this level or higher
           - id: 83eed9247b
             type: component
             name: Planning UI
@@ -169,6 +171,8 @@ tree:
               extra_effort_factor: 1
               standards: []
               direct_effort_pm: {low: 0, likely: 0, high: 0}
+              effort_activity: Certification & liaison
+              existing_certification: Certified at this level or higher
       - id: 23cb75214f
         type: group
         name: Common Services
@@ -204,6 +208,8 @@ tree:
               extra_effort_factor: 1
               standards: []
               direct_effort_pm: {low: 0, likely: 0, high: 0}
+              effort_activity: Certification & liaison
+              existing_certification: Certified at this level or higher
           - id: 65e54068fa
             type: component
             name: Archive & Reporting
@@ -234,6 +240,8 @@ tree:
               extra_effort_factor: 1
               standards: []
               direct_effort_pm: {low: 0, likely: 0, high: 0}
+              effort_activity: Certification & liaison
+              existing_certification: Certified at this level or higher
   - id: 3df67e4f2c
     type: group
     name: Space Segmant
@@ -272,6 +280,8 @@ tree:
               level: B
               supplements: []
           direct_effort_pm: {low: 0, likely: 0, high: 0}
+          effort_activity: Certification & liaison
+          existing_certification: Certified at this level or higher
       - id: f74c120105
         type: component
         name: Payload Interface
@@ -305,6 +315,8 @@ tree:
               level: C
               supplements: []
           direct_effort_pm: {low: 0, likely: 0, high: 0}
+          effort_activity: Certification & liaison
+          existing_certification: Certified at this level or higher
       - id: dd9ce92c82
         type: component
         name: FPGA Firmware
@@ -333,5 +345,10 @@ tree:
           mult_platform_volatility: High
           mult_process_maturity: Level 3
           extra_effort_factor: 1
-          standards: []
+          standards:
+            - standard: do178c
+              level: A
+              supplements: [do331, do333]
           direct_effort_pm: {low: 0, likely: 0, high: 0}
+          effort_activity: Certification & liaison
+          existing_certification: Certified at this level or higher
