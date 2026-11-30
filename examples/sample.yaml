@@ -2,7 +2,7 @@
 # tree: groups (type: group, children) and components (type: component, attributes).
 # Three-point values are {low, likely, high}. 'settings' overrides model defaults.
 project:
-  name: Satelite Upgrade
+  name: Satellite System Upgrade
   description: Example estimate for the Holchin estimator.
   version: 1
 settings:
@@ -106,7 +106,7 @@ tree:
         children:
           - id: e71f7538fb
             type: component
-            name: Planner core
+            name: Planner Core
             attributes:
               description: |-
                 Re-host of legacy planner with new optimiser.
@@ -138,7 +138,7 @@ tree:
             type: component
             name: Planning UI
             attributes:
-              description: ""
+              description: The User Interface elements
               owner: ""
               language: JavaScript / TypeScript
               maturity: SRR
@@ -192,7 +192,7 @@ tree:
           extra_effort_factor: 1
       - id: 65e54068fa
         type: component
-        name: Archive & reporting
+        name: Archive & Reporting
         attributes:
           description: ""
           owner: ""
@@ -225,7 +225,7 @@ tree:
     children:
       - id: 02ce890587
         type: component
-        name: Guidance & control
+        name: Guidance & Control
         attributes:
           description: ""
           owner: ""
@@ -253,7 +253,7 @@ tree:
           extra_effort_factor: 1
       - id: f74c120105
         type: component
-        name: Payload interface
+        name: Payload Interface
         attributes:
           description: ""
           owner: ""
@@ -281,7 +281,7 @@ tree:
           extra_effort_factor: 1
       - id: dd9ce92c82
         type: component
-        name: FPGA firmware
+        name: FPGA Firmware
         attributes:
           description: ""
           owner: ""
