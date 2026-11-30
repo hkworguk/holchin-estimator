@@ -2,3 +2,5 @@
 PyYAML>=6.0.2,<7          # YAML project and help files (safe loader; uses the C parser when available)
 Jinja2>=3.1,<4            # help text templates (tooltips and user guide in holchin/help_content.yaml)
 markdown-it-py>=3,<5      # optional Markdown for user-guide sections ('format: markdown')
+fastapi>=0.115,<1         # web API and static file serving (holchin/server.py)
+uvicorn>=0.30,<1          # ASGI server that runs the FastAPI app

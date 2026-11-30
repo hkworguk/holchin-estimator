@@ -4,10 +4,13 @@ import json
 import math
 import sys
 import threading
+import time
 import unittest
+import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
+
+import uvicorn
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -538,22 +541,72 @@ class ValidationTests(unittest.TestCase):
 
 
 class ServerTests(unittest.TestCase):
+    """The FastAPI app, served by uvicorn on a free port in a background thread."""
+
     @classmethod
     def setUpClass(cls):
-        server.Handler.app = server.App(str(ROOT / "examples" / "sample.yaml"))
-        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        app = server.create_app(str(ROOT / "examples" / "sample.yaml"))
+        cls.uv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error"))
+        cls.thread = threading.Thread(target=cls.uv.run, daemon=True)
+        cls.thread.start()
+        for _ in range(200):
+            if cls.uv.started:
+                break
+            time.sleep(0.025)
+        port = cls.uv.servers[0].sockets[0].getsockname()[1]
+        cls.base = f"http://127.0.0.1:{port}"
 
     @classmethod
     def tearDownClass(cls):
-        cls.httpd.shutdown()
-        cls.httpd.server_close()
+        cls.uv.should_exit = True
+        cls.thread.join(timeout=5)
+
+    def call(self, path, body=None, raw=False, method=None):
+        """(status, headers, text) without raising on 4xx/5xx."""
+        data = None if body is None else (body.encode() if raw else json.dumps(body).encode())
+        r = urllib.request.Request(self.base + path, data=data, method=method)
+        if data is not None:
+            r.add_header("Content-Type", "text/plain" if raw else "application/json")
+        try:
+            with urllib.request.urlopen(r) as resp:
+                return resp.status, resp.headers, resp.read().decode()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.headers, e.read().decode()
 
     def req(self, path, body=None, raw=False):
-        data = None if body is None else (body.encode() if raw else json.dumps(body).encode())
-        with urllib.request.urlopen(urllib.request.Request(self.base + path, data=data)) as r:
-            return r.read().decode()
+        status, _, text = self.call(path, body, raw)
+        self.assertEqual(status, 200, text[:300])
+        return text
+
+    def test_errors_use_the_error_format(self):
+        status, headers, text = self.call("/api/parse", "tree:\n  - name: x\n   bad: indent\n", raw=True)
+        self.assertEqual(status, 400)
+        self.assertTrue(json.loads(text)["error"].startswith("ParserError"))
+        status, _, text = self.call("/api/open", {"path": "/no/such/file.yaml"})
+        self.assertEqual(status, 400)
+        self.assertIn("FileNotFoundError", json.loads(text)["error"])
+        status, _, text = self.call("/api/estimate", "not json", raw=True)  # wrong body
+        self.assertEqual(status, 400)
+        self.assertIn("error", json.loads(text))
+        for method in ("GET", "POST"):
+            status, _, text = self.call("/api/no-such-endpoint", {} if method == "POST" else None, method=method)
+            self.assertEqual((status, json.loads(text)), (404, {"error": "unknown endpoint"}))
+
+    def test_static_files_are_safe_and_not_cached(self):
+        status, headers, _ = self.call("/app.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+        self.assertIn("javascript", headers.get("Content-Type"))
+        self.assertEqual(self.call("/api/project")[1].get("Cache-Control"), "no-store")
+        for path in ("/missing.js", "/../server.py", "/%2e%2e/server.py", "/static/../../server.py"):
+            status, _, text = self.call(path)
+            self.assertEqual((status, json.loads(text)), (404, {"error": "Not Found"}), path)
+
+    def test_api_docs_are_switched_off(self):
+        # FastAPI's docs pages would load Swagger UI from the internet; the tool must work offline
+        for path in ("/api/docs", "/api/redoc", "/api/openapi.json", "/docs", "/redoc", "/openapi.json"):
+            self.assertEqual(self.call(path)[0], 404, path)
 
     def test_static_and_api(self):
         self.assertIn("Holchin", self.req("/"))
