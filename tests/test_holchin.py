@@ -197,12 +197,98 @@ class ModelTests(unittest.TestCase):
         self.assertAlmostEqual(model.ComponentModel(attrs, merged).em, 1.5)
 
 
+class StandardsTests(unittest.TestCase):
+    def setUp(self):
+        self.s = model.merged_settings(None)
+
+    def attrs(self, **kw):
+        a = model.default_attributes(self.s)
+        a.update(new_sloc={"low": 10000, "likely": 10000, "high": 10000}, maturity="Delivered", language="C")
+        a.update(kw)
+        return a
+
+    def effort(self, a, which="likely"):
+        return model.ComponentModel(a, self.s).point(which)["effort_pm"]
+
+    def test_level_multiplier_applied_and_level_e_is_neutral(self):
+        base = self.effort(self.attrs())
+        a = self.effort(self.attrs(standards=[{"standard": "do178c", "level": "A"}]))
+        self.assertAlmostEqual(a / base, self.s["standards"]["do178c"]["levels"]["A"]["effort"]["likely"])
+        e = self.effort(self.attrs(standards=[{"standard": "do178c", "level": "E"}]))
+        self.assertAlmostEqual(e, base)
+
+    def test_reliability_driver_is_replaced_not_double_counted(self):
+        plain = self.effort(self.attrs(mult_reliability="Very High"))
+        with_std = self.effort(self.attrs(mult_reliability="Very High", standards=[{"standard": "do178c", "level": "B"}]))
+        nominal = self.effort(self.attrs())
+        self.assertAlmostEqual(with_std / nominal, 1.70)      # only the level factor, not x1.26 as well
+        self.assertNotAlmostEqual(with_std / plain, 1.70)
+        m = model.ComponentModel(self.attrs(standards=[{"standard": "do178c", "level": "B"}]), self.s)
+        self.assertEqual(m.replaced_drivers, {"reliability": "DO-178C B"})
+
+    def test_several_standards_use_the_overlap_rule(self):
+        a = self.attrs(standards=[{"standard": "do178c", "level": "B", "supplements": ["do331"]},
+                                  {"standard": "iec61508", "level": "SIL2"}])
+        f = model.ComponentModel(a, self.s).tri["standards_factor"]
+        big = 1.70 * 1.05
+        self.assertAlmostEqual(f[1], big * (1 + 0.25 * (1.55 - 1)))
+        self.assertLess(f[1], big * 1.55)                    # less than a naive product
+        s2 = model.merged_settings({"standards_overlap": 0})
+        self.assertAlmostEqual(model.ComponentModel(a, s2).tri["standards_factor"][1], big)
+
+    def test_uncertainty_widens_at_higher_levels(self):
+        def spread(level):
+            c = {"id": "c", "type": "component", "name": "c",
+                 "attributes": self.attrs(standards=[{"standard": "do178c", "level": level}] if level else [])}
+            st = model.estimate({"settings": {"monte_carlo": {"iterations": 800}}, "tree": [c]})["results"]["c"]
+            st = st["mc"]["effort_pm"]["stats"]
+            return (st["p90"] - st["p10"]) / st["p50"]
+        self.assertAlmostEqual(spread(None), 0, places=6)     # point inputs, no standard: no spread
+        self.assertGreater(spread("A"), spread("D"))
+
+    def test_direct_effort_bypasses_size_and_multipliers(self):
+        a = self.attrs(size_basis="effort", direct_effort_pm={"low": 2, "likely": 4, "high": 8},
+                       mult_complexity="Extra High", standards=[{"standard": "do178c", "level": "A"}])
+        p = model.ComponentModel(a, self.s).point("likely")
+        self.assertEqual((p["effort_pm"], p["esloc"]), (4, 0))
+        self.assertFalse(model.parameter_active("direct_effort_pm", self.attrs()))
+
+    def test_unknown_standard_or_level_warns_and_is_ignored(self):
+        a = self.attrs(standards=[{"standard": "nope", "level": "A"}, {"standard": "do178c", "level": "Z"}])
+        m = model.ComponentModel(a, self.s)
+        self.assertEqual(m.tri["standards_factor"], (1.0, 1.0, 1.0))
+        self.assertEqual(len(m.standard_warnings), 2)
+
+    def test_standards_round_trip_through_yaml(self):
+        a = self.attrs(standards=[{"standard": "do178c", "level": "B", "supplements": ["do331", "do332"]},
+                                  {"standard": "iso26262", "level": "QM", "supplements": []}])
+        proj = {"tree": [{"id": "c", "type": "component", "name": "c", "attributes": a}]}
+        back = server.from_yaml(server.to_yaml(proj))
+        self.assertEqual(back["tree"][0]["attributes"]["standards"], a["standards"])
+
+    def test_projects_without_standards_are_unchanged(self):
+        self.assertEqual(model.ComponentModel(self.attrs(), self.s).tri["standards_factor"], (1.0, 1.0, 1.0))
+        self.assertEqual(self.attrs()["standards"], [])
+
+    def test_validation_breakdown_by_level(self):
+        from holchin import validate
+        rows = []
+        for lvl, actual in (("B", 120), ("B", 130), (None, 40), (None, 44)):
+            a = self.attrs(actual_effort_pm=actual, standards=[{"standard": "do178c", "level": lvl}] if lvl else [])
+            rows.append({"id": f"c{len(rows)}", "type": "component", "name": f"c{len(rows)}", "attributes": a})
+        r, _ = validate.collect({"tree": rows})
+        out = validate.standards_breakdown(r)
+        self.assertIn("DO-178C B", out)
+        self.assertEqual(out["DO-178C B"]["n"], 2)
+        self.assertGreater(out["DO-178C B"]["suggested"], 0)
+
+
 class HelpTests(unittest.TestCase):
     # Parameters whose meaning isn't obvious: each must carry a tooltip.
     TRICKY = ["language", "maturity", "size_basis", "existing_sloc", "existing_requirements", "existing_use_cases",
               "percent_requirements_modified", "percent_use_cases_modified", "percent_design_modified",
               "percent_code_modified", "percent_integration", "new_sloc", "new_requirements", "new_use_cases",
-              "sloc_per_requirement", "sloc_per_use_case", "extra_effort_factor"]
+              "sloc_per_requirement", "sloc_per_use_case", "extra_effort_factor", "standards", "direct_effort_pm"]
 
     def setUp(self):
         from holchin import helpcontent

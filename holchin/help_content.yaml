@@ -34,6 +34,7 @@ parameters:
       - Requirements: (new + modified existing requirements) x SLOC per requirement. Useful early.
       - Use cases: (new + modified existing use cases) x SLOC per use case.
       - Max / Average: of whichever bases have data - a cautious or blended view.
+      - Direct effort: enter effort in person-months directly, for work that isn't sized by code (e.g. certification plans or audits).
       Bases you don't select are still shown in the 'Size cross-check by basis' chart.
   existing_sloc:
     help: "Required for an existing baseline. Leave at 0 for all-new development."
@@ -101,6 +102,20 @@ parameters:
       Multiplies effort for anything the drivers above don't cover, e.g. 1.10 for a new security accreditation, 0.95 for a mature reuse library.
       Keep it close to 1 and record the reason in the description: stacked ad-hoc factors hide assumptions.
 
+  standards:
+    help: "Safety / certification standards this component must meet, each with its assurance level."
+    tip: |-
+      Add one row per standard (DO-178C, ECSS-Q-ST-80C, IEC 61508, ISO 26262, or any defined in Settings) and pick its level, e.g. DO-178C Level B. Supplements such as DO-331 (model-based) add their own uplift.
+      Each level multiplies effort by a three-point factor, so higher levels also widen the range. Standards replace the generic 'Required reliability' driver so safety isn't counted twice.
+      With several standards, the largest factor counts in full and each other adds {{setting:standards_overlap|pct}} of its uplift, because they share most activities.
+      The default factors are indicative or uncalibrated - see the user guide and calibrate them from your own projects.
+  direct_effort_pm:
+    help: "Effort entered directly, in person-months. Used only when the sizing basis is 'Direct effort'."
+    tip: |-
+      For work that isn't driven by code size: certification plans, audits, tool qualification, safety cases. Enter low / most likely / high person-months.
+      Direct effort is not grown, multiplied by drivers or standards, or converted from size - it's added to the roll-up as entered, with its range sampled in the simulation.
+      Right-click a group > 'Add certification items' to create these from a standard's template.
+
 drivers:
   complexity: |-
     How hard the software is to design and build: control logic, maths, device I/O, data management and user interface. Very Low = simple data entry; High = real-time, distributed or heavy numerics; Extra High = hard real-time with complex scheduling or safety-critical algorithms.
@@ -144,6 +159,14 @@ ui:
       anchor: form-drivers
       tip: |-
         Cost drivers that multiply effort (and, if configured, scale factors that change the size exponent). Nominal = no adjustment.
+    Safety & certification:
+      anchor: form-standards
+      tip: |-
+        Safety / certification standards (e.g. DO-178C Design Assurance Level) that apply to this component. Each adds a calibratable effort uplift.
+    Direct effort:
+      anchor: form-direct
+      tip: |-
+        Effort entered directly in person-months, for items not sized by code. Only shown when the sizing basis is 'Direct effort'.
     Custom attributes:
       anchor: form-custom
       tip: |-
@@ -228,6 +251,14 @@ ui:
     sizing.sloc_per_requirement:
       tip: |-
         Average delivered SLOC per requirement, used by the requirements sizing basis. Derive it from your own completed projects.
+    standards_overlap:
+      anchor: standards-combining
+      tip: |-
+        When a component has several standards, the largest factor counts in full and each other standard adds this share of its uplift (0 = ignore the others, 1 = multiply them all). They share most activities, so the default is {{default:standards_overlap}}.
+    standards:
+      anchor: standards
+      tip: |-
+        Safety and certification standards with their levels and effort multipliers. Edit them in the YAML tab (settings.standards); calibrate the multipliers with python -m holchin.validate on your own completed projects.
     sizing.sloc_per_use_case:
       tip: Average delivered SLOC per use case, used by the use-case sizing basis.
     monte_carlo.iterations:
@@ -409,6 +440,23 @@ guide:
             <i>(exponent)</i>. Instead of multiplying effort they add to the size exponent, so they matter more for large components.</p>
             <p><b>Additional effort factor</b> covers anything the drivers don't, such as a new accreditation or an unusually good reuse library.
             Keep it close to 1 and write down why in the description.</p>
+        - id: form-standards
+          title: Safety & certification
+          body: |
+            <p>List every standard the component must meet, each with its level: for example <b>DO-178C Level B</b>, or
+            <b>ECSS-Q-ST-80C Category C</b>. Use <b>＋ Add standard</b>, then pick the standard, its level, and any supplements
+            (such as DO-331 for model-based development). Each level applies a three-point effort multiplier, and the component's
+            header and tree row show the levels. See <a href="#standards">safety &amp; certification standards</a> for what the levels
+            mean, where the extra effort comes from and how to calibrate it.</p>
+            <p>When a standard applies, the generic <i>Required reliability</i> driver is set to ×1 and greyed out ("set by DO-178C B"),
+            so safety isn't counted twice.</p>
+        - id: form-direct
+          title: Direct effort
+          body: |
+            <p>Choose the sizing basis <b>Direct effort (PM)</b> for work that isn't driven by code size, such as certification plans,
+            authority audits, tool qualification or a safety case. Enter the effort as a low / most likely / high range in
+            person-months. It isn't grown or multiplied by drivers or standards; it's simply added to the roll-up, with its range
+            simulated like everything else.</p>
         - id: form-custom
           title: Custom attributes
           body: |
@@ -554,6 +602,79 @@ guide:
         project). At 0 they're independent and overruns largely cancel out, so group ranges look narrow. In reality components share causes
         (the same requirements churn, the same team, the same immature platform), so 0.3–0.5 is more realistic. Growth always uses at least
         {{model:GROWTH_MIN_CORRELATION}}, because it's a programme-wide effect.</p>
+
+    - id: standards
+      title: Safety & certification standards
+      body: |
+        <p>Safety standards change an estimate a lot more than the generic COCOMO reliability driver suggests (at most
+        ×{{default:multipliers.reliability.options.Very High}}). The extra effort is mostly <b>not more code</b>: it's verification
+        (requirements-based testing and structural coverage), reviews and analyses, traceability, independence of verification,
+        configuration management and quality assurance, and certification artefacts and liaison. Stage 1 of the model applies this
+        as a calibratable multiplier per level. A later stage will split effort into activities to show where it goes.</p>
+      sections:
+        - id: standards-do178c
+          title: DO-178C Design Assurance Levels
+          body: |
+            <p>DO-178C (EUROCAE ED-12C) assigns each airborne software component a level from the effect of its failure. Higher
+            levels have more objectives to satisfy, more of them with independence, and stricter structural coverage:</p>
+            <table>
+              <thead><tr><th>Level</th><th>Failure condition</th><th>Objectives</th><th>With independence</th><th>Structural coverage</th></tr></thead>
+              <tbody>
+                <tr><td>A</td><td>Catastrophic</td><td class="num">71</td><td class="num">30</td><td>MC/DC, decision and statement</td></tr>
+                <tr><td>B</td><td>Hazardous</td><td class="num">69</td><td class="num">18</td><td>Decision and statement</td></tr>
+                <tr><td>C</td><td>Major</td><td class="num">62</td><td class="num">5</td><td>Statement</td></tr>
+                <tr><td>D</td><td>Minor</td><td class="num">26</td><td class="num">2</td><td>None (requirements-based testing)</td></tr>
+                <tr><td>E</td><td>No safety effect</td><td class="num">0</td><td class="num">0</td><td>None</td></tr>
+              </tbody>
+            </table>
+            <p class="muted">Objective counts from DO-178C Annex A, as summarised in
+            <a href="https://en.wikipedia.org/wiki/DO-178C" target="_blank" rel="noopener">Wikipedia: DO-178C</a>.</p>
+            <p><b>How much effort does a level add?</b> Published, independent data is scarce. The default multipliers come from
+            relative costs published by the DO-178 consultancy
+            <a href="https://afuzion.com/?p=326" target="_blank" rel="noopener">AFuzion</a>: Level D about 15% more than good
+            non-certified practice, then +35% for C, +10% for B and +5% for A. Read cumulatively, that gives roughly ×1.15, ×1.55, ×1.70
+            and ×1.80. These are vendor figures and their table is ambiguous about whether the steps are cumulative, so treat them as a
+            starting point and <a href="#standards-calibrating">calibrate</a>. A 2019 study that applied COCOMO II to a DO-178C Level A
+            project reported about 40% estimation error, so expect wide uncertainty until you have local data.</p>
+        - id: standards-table
+          title: Standards, levels and multipliers in this project
+          body: |
+            <p>Effort multipliers as low / most likely / high, relative to good non-certified practice (×1). The values for
+            ECSS-Q-ST-80C, IEC 61508 and ISO 26262 are <b>uncalibrated placeholders</b>, set by analogous severity to DO-178C.</p>
+            <div class="tbl-wrap"><table>
+              <thead><tr><th>Standard</th><th>Level / supplement</th><th>Effort multiplier</th></tr></thead>
+              <tbody>{{standards_table}}</tbody>
+            </table></div>
+        - id: standards-combining
+          title: Components under several standards
+          body: |
+            <p>A component can list any number of standards: for example DO-178C plus a supplement, or a system that must meet both
+            an aerospace and a generic functional-safety standard. Standards share most of their activities, so multiplying them all
+            would double count. Instead the <b>largest factor counts in full and each other standard adds
+            {{setting:standards_overlap|pct}} of its uplift</b>:</p>
+            <pre>combined = largest × Π others (1 + overlap × (factor − 1))      overlap = {{setting:standards_overlap}}</pre>
+            <p>For example, DO-178C B (×1.70) with IEC 61508 SIL 2 (×1.55) gives 1.70 × (1 + {{setting:standards_overlap}} × 0.55).
+            Change the overlap in Settings → Standards.</p>
+        - id: standards-overheads
+          title: Certification overhead items
+          body: |
+            <p>Some certification work hardly depends on code size: the plans (for DO-178C: PSAC, SDP, SVP, SCMP, SQAP), authority audits
+            (SOI 1–4), the accomplishment summary and configuration index, and tool qualification. Right-click a group →
+            <b>Add certification items</b> → a standard to create a group of <a href="#form-direct">direct-effort</a> items from that standard's
+            template. Then adjust the ranges to your programme. The template values are placeholders.</p>
+        - id: standards-calibrating
+          title: Calibrating the multipliers
+          body: |
+            <ol>
+              <li>Record completed certified components with their standard and level, and their actual effort
+                (<code>actual_effort_pm</code>).</li>
+              <li>Run <code>python3 -m holchin.validate your_history.yaml</code>. The report shows accuracy for each standard and level, and a
+                <b>suggested multiplier</b> for each level from your actuals.</li>
+              <li>Edit the levels' <code>effort</code> ranges under <code>settings.standards</code> (Settings → YAML), and re-run until the bias
+                per level is close to 1.</li>
+            </ol>
+            <p>Each project file carries its own copy of the standards, so a calibration stays with the estimates made with it. To add a new standard
+            (for example DO-254 or DEF STAN 00-055), add an entry under <code>settings.standards</code> with its levels; no code changes are needed.</p>
 
     - id: holchin-growth
       title: Holchin growth
@@ -720,6 +841,10 @@ guide:
           <dt>Holchin growth</dt><dd>Expected growth in size between an early estimate and delivery, larger the earlier the estimate.</dd>
           <dt>Correlation</dt><dd>How much components tend to overrun together, from 0 (independent) to 1 (in lock-step).</dd>
           <dt>MMRE, MdMRE, PRED(25), bias</dt><dd>Accuracy measures used in <a href="#validation">validation</a>.</dd>
+          <dt>DAL / software level</dt><dd>DO-178C Design Assurance Level A–E, set by the worst effect of the software's failure (A = catastrophic).</dd>
+          <dt>SIL / ASIL</dt><dd>Safety integrity level (IEC 61508, 1–4) and automotive safety integrity level (ISO 26262, A–D; QM = no safety requirement).</dd>
+          <dt>MC/DC</dt><dd>Modified condition / decision coverage: the structural coverage DO-178C requires at Level A.</dd>
+          <dt>PSAC, SOI</dt><dd>Plan for Software Aspects of Certification; Stage of Involvement audits by the certification authority.</dd>
           <dt>SRR, SDR/SFR, PDR, CDR, TRR</dt><dd>System requirements, system design (functional), preliminary design, critical design and test readiness reviews: common programme milestones.</dd>
         </dl>
 

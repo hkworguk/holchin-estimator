@@ -306,13 +306,19 @@ function renderTree() {
     rows.push(`<div class="${cls}" data-id="${esc(n.id)}" role="treeitem" aria-level="${depth + 1}" aria-selected="${S.sel.has(n.id)}"${isGroup ? ` aria-expanded="${open}"` : ''} ${n.id !== ROOT ? 'draggable="true"' : ''} style="padding-left:${pad}px;--indent:${pad + 22}px">
       ${isGroup && n.id !== ROOT ? `<span class="twisty ${open ? 'open' : ''}" data-twisty>${ICONS.chevron}</span>` : '<span class="twisty"></span>'}
       <span class="node-icon">${n.id === ROOT ? ICONS.root : ICONS[n.type]}</span>
-      <span class="node-name" title="${esc(n.name)}">${highlight(n.name)}</span>${badge}</div>`);
+      <span class="node-name" title="${esc(n.name)}">${highlight(n.name)}</span>${levelTags(n)}${badge}</div>`);
     S.visible.push(n.id);
     if (open) n.children.forEach((c) => rowHtml(c, depth + 1));
   };
   rowHtml(rootNode(), 0);
   if (S.filter && S.visible.length === 1) rows.push('<div class="empty" style="padding:20px">No matches</div>');
   $('#tree').innerHTML = rows.join('');
+}
+
+// Small level tags (e.g. "B") on a component's tree row, one per standard; full names on hover.
+function levelTags(n) {
+  const list = n.type === 'component' && Array.isArray(n.attributes?.standards) ? n.attributes.standards : [];
+  return list.map((e) => `<span class="lvl-tag" title="${esc(stdShort(e))}">${esc(e.level)}</span>`).join('');
 }
 
 function select(id, { additive = false, range = false, focusMain = true } = {}) {
@@ -416,6 +422,24 @@ function addNode(kind) {
   });
   select(node.id);
   setTimeout(() => startRename(node.id), 0);
+}
+
+// Create a group of direct-effort items from a standard's overhead template (plans, audits, ...).
+function addCertificationItems(parent, stdKey) {
+  const std = STD_REGISTRY()[stdKey];
+  if (!std) return;
+  const g = newGroup(`Certification (${std.name || stdKey})`);
+  for (const o of std.overheads || []) {
+    const c = newComponent(o.name);
+    c.attributes.size_basis = 'effort';
+    c.attributes.direct_effort_pm = { low: 0, likely: 0, high: 0, ...(o.effort || {}) };
+    c.attributes.description = `Certification overhead for ${std.name || stdKey}, from the standard's template. ` +
+      'The template values are placeholders: adjust the range to your programme.';
+    g.children.push(c);
+  }
+  mutate(() => { parent.children.push(g); parent.expanded = true; });
+  select(g.id);
+  toast(`Added ${g.children.length} certification items for ${std.name || stdKey}`);
 }
 
 function withNewIds(n) {
@@ -682,8 +706,13 @@ function showNodeMenu(x, y) {
     html +=
       `<hr><div class="sub-title">Move ${multi ? norm.length + ' items ' : ''}to…</div><div class="scroll">${moveTargetsHtml(norm)}</div><hr>`;
   }
+  const certStds = Object.entries(STD_REGISTRY()).filter(([, s]) => (s.overheads || []).length);
+  if (n.type === 'group' && !multi && certStds.length) {
+    html += `<hr><div class="sub-title">Add certification items</div>` + certStds.map(([k, s]) =>
+      `<button data-m="cert" data-std="${esc(k)}" style="padding-left:20px">${esc(s.name || k)} (${(s.overheads || []).length} items)</button>`).join('');
+  }
   if (n.type === 'group') html +=
-    `<button data-m="expand">Expand all below</button><button data-m="collapse">Collapse all below</button>`;
+    `<hr><button data-m="expand">Expand all below</button><button data-m="collapse">Collapse all below</button>`;
   if (!isRoot) html +=
     `<hr><button data-m="del" class="danger">Delete${multi ? ` ${norm.length} items` : ''}<span class="k">Del</span></button>`;
   showMenu(x, y, html, (m, d) => {
@@ -693,6 +722,7 @@ function showNodeMenu(x, y) {
     else if (m === 'dup') duplicate(ids);
     else if (m === 'wrap') wrapInGroup(ids);
     else if (m === 'moveto') moveNodes(ids, d.target, 'inside');
+    else if (m === 'cert') addCertificationItems(n, d.std);
     else if (m === 'del') removeNodes(ids);
     else if (m === 'expand' || m === 'collapse') {
       const walk = (g) => { if (g.type === 'group') { if (g.id !== ROOT) g.expanded = m === 'expand';
@@ -778,9 +808,10 @@ function renderResults() {
   const kinfo = $('#kindInfo');
   if (!r) { box.innerHTML = '<div class="card wide empty">Computing…</div>';
     $('#kpis').innerHTML = ''; return; }
-  if (kinfo) kinfo.textContent = n.type === 'component' ?
+  if (kinfo) kinfo.textContent = n.type === 'component' ? (r.size_basis === 'effort' ? 'Direct effort item' :
     `${r.maturity || ''} · EM ×${(r.em ?? 1).toFixed(2)}` +
-    (r.scale_factors && Object.keys(r.scale_factors).length ? ` · exponent ${r.exponent.toFixed(3)}` : '') :
+    (r.standards?.length ? ` · ${r.standards.map((x) => x.short).join(', ')} ×${r.standards_factor[1].toFixed(2)}` : '') +
+    (r.scale_factors && Object.keys(r.scale_factors).length ? ` · exponent ${r.exponent.toFixed(3)}` : '')) :
     `${r.components} component${r.components === 1 ? '' : 's'}`;
   $('#warnings').innerHTML = (r.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join('');
 
@@ -816,7 +847,10 @@ function renderResults() {
   if (n.type === 'component') {
     cards.push(card('Size cross-check by basis',
       'Likely ESLOC from each sizing basis before growth; the selected basis is solid.', 'bases'));
-    cards.push(card('Effort multipliers', `Language and cost drivers. Combined ×${(r.em ?? 1).toFixed(3)}.`, 'mults'));
+    const stdF = r.standards_factor?.[1] ?? 1;
+    cards.push(card('Effort multipliers', stdF !== 1 ?
+      `Language, cost drivers and standards. Combined ×${((r.em ?? 1) * stdF).toFixed(3)} (drivers ×${(r.em ?? 1).toFixed(3)} × standards ×${stdF.toFixed(3)}, most likely).` :
+      `Language and cost drivers. Combined ×${(r.em ?? 1).toFixed(3)}.`, 'mults'));
   }
   cards.push(
     `<div class="card wide">${cardHead('Estimate table', 'table')}<p class="desc">Point estimates and Monte Carlo percentiles.</p><div class="table-scroll">${pointsTable(r)}</div></div>`
@@ -1216,9 +1250,10 @@ function chartBases(r, n, W) {
 function chartMults(r, W) {
   const ents = Object.entries(r.multipliers || {});
   const rowH = 26,
-    labelW = Math.min(190, W * 0.4),
+    labelW = Math.min(250, W * 0.45),
     valW = 56,
-    H = ents.length * rowH + 22;
+    H = ents.length * rowH + 22,
+    maxChars = Math.max(12, Math.floor((labelW - 14) / 6.1)); // ~6px per character at 11px
   const lo = Math.min(0.6, ...ents.map((e) => e[1])),
     hi = Math.max(1.5, ...ents.map((e) => e[1]));
   const x = scale(lo, hi, labelW, W - valW);
@@ -1230,7 +1265,7 @@ function chartMults(r, W) {
     const a = Math.min(x(1), x(v)),
       w = Math.abs(x(v) - x(1));
     g +=
-    `<text x="${labelW - 10}" y="${cy + 4}" text-anchor="end">${esc(l === 'language' ? 'Language' : l)}</text>`;
+    `<text x="${labelW - 10}" y="${cy + 4}" text-anchor="end"><title>${esc(l === 'language' ? 'Language' : l)}</title>${esc((l === 'language' ? 'Language' : l).length > maxChars ? (l.slice(0, maxChars - 1) + '…') : (l === 'language' ? 'Language' : l))}</text>`;
     if (w > 0.5) g +=
       `<rect x="${a}" y="${cy - 7}" width="${w}" height="14" rx="3" fill="${v > 1 ? 'var(--div-pos)' : 'var(--div-neg)'}" ${tipAttr(`<b>${esc(l)}</b> ×${v.toFixed(3)}`)}/>`;
     else g += `<circle cx="${x(1)}" cy="${cy}" r="3" fill="var(--axis)"/>`;
@@ -1313,7 +1348,8 @@ function renderEditor(n) {
   const known = new Set(S.schema.map((p) => p.key));
   const custom = Object.keys(attrs).filter((k) => !known.has(k));
   const openState = renderEditor.open || (renderEditor
-.open = { 'General': true, 'Existing baseline': true, 'Modification of existing': true, 'New development': true });
+.open = { 'General': true, 'Safety & certification': true, 'Direct effort': true, 'Existing baseline': true,
+    'Modification of existing': true, 'New development': true });
   let html = '';
   for (const [sec, params] of sections) {
     html +=
@@ -1336,6 +1372,7 @@ function renderEditor(n) {
   for (const p of S.schema) {
     const f = $(`.field[data-key="${CSS.escape(p.key)}"]`, ed);
     if (!f) continue;
+    if (p.type === 'standards') { bindStandards(f, n, p.key); continue; }
     if (p.type === 'tri' || p.type === 'tri_percent') {
       const inputs = $$('input[data-k]', f);
       const upd = () => {
@@ -1396,7 +1433,75 @@ const round = (v) => Math.round(v * 100) / 100;
 
 // Keys that other parameters depend on via `requires`.
 const DEPENDENCIES = () => new Set(S.schema.filter((p) => p.requires).map((p) => p.requires));
-const paramActive = (p, attrs) => !p.requires || (+attrs[p.requires] || 0) > 0;
+// Active unless it `requires` another attribute that is not > 0 (or, with `requires_value`, not equal to it).
+const paramActive = (p, attrs) => !p.requires ||
+  (p.requires_value !== undefined ? attrs[p.requires] === p.requires_value : (+attrs[p.requires] || 0) > 0);
+
+// ----------------------------------------------------------------------- safety & certification standards
+const STD_REGISTRY = () => (S.settings && S.settings.standards) || {};
+const stdShort = (e) => `${STD_REGISTRY()[e.standard]?.name || e.standard} ${e.level}`;
+
+function standardsHtml(list) {
+  const reg = STD_REGISTRY();
+  const rows = (Array.isArray(list) ? list : []).map((e, i) => {
+    const std = reg[e.standard];
+    const stdOpts = Object.entries(reg).map(([k, s]) =>
+      `<option value="${esc(k)}" ${k === e.standard ? 'selected' : ''}>${esc(s.name || k)}</option>`).join('') +
+      (std ? '' : `<option selected value="${esc(e.standard)}">${esc(e.standard)} (unknown)</option>`);
+    const levels = std?.levels || {};
+    const lvlOpts = Object.entries(levels).map(([k, l]) =>
+      `<option value="${esc(k)}" ${k === String(e.level) ? 'selected' : ''}>${esc(l.label || k)} (×${l.effort?.likely ?? 1})</option>`).join('');
+    const sups = Object.entries(std?.supplements || {}).map(([k, s]) =>
+      `<label class="std-sup"><input type="checkbox" data-sup="${esc(k)}" ${(e.supplements || []).includes(k) ? 'checked' : ''}> ${esc(s.label || k)} (×${s.effort?.likely ?? 1})</label>`).join('');
+    return `<div class="std-row" data-i="${i}">
+      <select data-std aria-label="Standard">${stdOpts}</select>
+      <select data-lvl aria-label="Level">${lvlOpts}</select>
+      <button type="button" data-std-del title="Remove this standard" aria-label="Remove standard">✕</button>
+      ${sups ? `<div class="std-sups">${sups}</div>` : ''}
+      ${std?.source ? `<div class="std-src">${esc(std.source)}</div>` : ''}</div>`;
+  }).join('');
+  return `<div class="std-list">${rows || '<div class="help">None: no safety or certification standard applies.</div>'}</div>
+    <button type="button" data-std-add style="margin-top:6px">＋ Add standard</button>`;
+}
+
+function bindStandards(f, n, key) {
+  const attrs = n.attributes;
+  const save = (fn) => mutate(() => {
+    const list = (Array.isArray(attrs[key]) ? attrs[key] : []).map((e) => ({ ...e, supplements: [...(e.supplements || [])] }));
+    fn(list);
+    attrs[key] = list;
+  }, { tree: true, main: true });
+  const reg = STD_REGISTRY();
+  $('[data-std-add]', f).addEventListener('click', () => save((list) => {
+    const [k, std] = Object.entries(reg)[0] || [];
+    if (!k) return toast('No standards are defined in Settings', true);
+    const lv = Object.keys(std.levels || {});
+    list.push({ standard: k, level: lv[lv.length - 1], supplements: [] }); // least stringent: pick the real level next
+  }));
+  $$('.std-row', f).forEach((row) => {
+    const i = +row.dataset.i;
+    $('[data-std]', row).addEventListener('change', (e) => save((list) => {
+      const lv = Object.keys(reg[e.target.value]?.levels || {});
+      list[i] = { standard: e.target.value, level: lv[lv.length - 1], supplements: [] };
+    }));
+    $('[data-lvl]', row).addEventListener('change', (e) => save((list) => { list[i].level = e.target.value; }));
+    $('[data-std-del]', row).addEventListener('click', () => save((list) => { list.splice(i, 1); }));
+    $$('[data-sup]', row).forEach((cb) => cb.addEventListener('change', () => save((list) => {
+      const s = new Set(list[i].supplements || []);
+      cb.checked ? s.add(cb.dataset.sup) : s.delete(cb.dataset.sup);
+      list[i].supplements = [...s];
+    })));
+  });
+}
+
+// Drivers that a component's standards replace (e.g. DO-178C replaces 'reliability'): key -> "DO-178C B".
+function replacedDrivers(attrs) {
+  const out = {};
+  for (const e of Array.isArray(attrs.standards) ? attrs.standards : []) {
+    for (const d of STD_REGISTRY()[e.standard]?.replaces_drivers || []) if (!(d in out)) out[d] = stdShort(e);
+  }
+  return out;
+}
 
 // Hide & disable parameters whose `requires` attribute is not > 0, and hide a section
 // when all of its fields are hidden. Stored values are kept; the model ignores them.
@@ -1408,6 +1513,21 @@ function applyConditions(ed, attrs) {
     const on = paramActive(p, attrs);
     f.hidden = !on;
     $$('input,select,textarea,button', f).forEach((el) => { el.disabled = !on; });
+  }
+  // drivers covered by a safety standard are fixed at x1 so safety isn't counted twice
+  const replaced = replacedDrivers(attrs);
+  for (const p of S.schema) {
+    if (!p.key.startsWith('mult_')) continue;
+    const f = $(`.field[data-key="${CSS.escape(p.key)}"]`, ed);
+    if (!f) continue;
+    const by = replaced[p.key.slice(5)];
+    const sel = $('select', f);
+    sel.disabled = !!by;
+    f.classList.toggle('replaced', !!by);
+    let note = $('.replaced-note', f);
+    if (by && !note) { note = document.createElement('div'); note.className = 'help replaced-note'; f.appendChild(note); }
+    if (note) note.textContent = by ? `Set to ×1 by ${by}: the standard's multiplier covers it.` : '';
+    if (note && !by) note.remove();
   }
   for (const d of $$('details.section[data-sec]', ed)) {
     const fields = $$('.field', d);
@@ -1446,6 +1566,9 @@ function fieldHtml(p, val) {
   const help = p.help ? `<div class="help">${esc(p.help)}</div>` : '';
   const unit = p.type === 'percent' ? '%' : p.unit || '';
   let ctl;
+  if (p.type === 'standards') {
+    return `<div class="field" data-key="${esc(p.key)}"><label class="lbl"><span>${esc(p.label)}${labelMark(p)}${infoIcon(p.tip, p.label)}</span></label>${standardsHtml(val)}${help}</div>`;
+  }
   if (p.type === 'tri' || p.type === 'tri_percent') {
     const v = { low: 0, likely: 0, high: 0, ...(typeof val === 'object' && val ? val : { low: +val || 0, likely: +val ||
           0, high: +val || 0 }) };
@@ -1500,6 +1623,8 @@ function sectionSummary(sec, a) {
     'new_requirements') ? fmtN(tri('new_requirements')) + ' reqs' : '';
   if (sec === 'Modification of existing') return tri('percent_code_modified') ? `CM ${tri('percent_code_modified')}%` :
     '';
+  if (sec === 'Safety & certification') return esc((Array.isArray(a.standards) ? a.standards : []).map(stdShort).join(', '));
+  if (sec === 'Direct effort') return tri('direct_effort_pm') ? fmtN(tri('direct_effort_pm'), 1) + ' PM' : '';
   return '';
 }
 
@@ -1636,6 +1761,17 @@ function settingsDialog() {
       <table class="edit"><thead><tr><th>Maturity${settingsHead('maturity', 'Holchin growth')}</th><th colspan="3">New code growth % (low / likely / high)</th><th colspan="3">Adapted code growth % (low / likely / high)</th><th></th></tr></thead><tbody>
       ${draft.maturity.map((m, i) => `<tr data-i="${i}"><td><input data-f="name" value="${esc(m.name)}"></td>${['growth_new', 'growth_reused'].map((g) => ['low', 'likely', 'high'].map((k) => `<td><input type="number" step="any" data-g="${g}" data-k="${k}" value="${m[g]?.[k] ?? 0}"></td>`).join('')).join('')}<td><button data-del="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}
       </tbody></table><button id="addRow" style="margin-top:8px">＋ Add maturity level</button>`;
+    if (tab === 'standards') return `<p class="help">Safety and certification standards available to components, with each
+      level's effort multiplier (low / likely / high). To change levels, multipliers or overhead templates, or to add a standard,
+      edit <span class="mono">settings.standards</span> in the <b>YAML</b> tab.${settingsHead('standards', 'Standards')}</p>
+      <div class="grid-form" style="margin-bottom:12px">${num('standards_overlap', 'Overlap between standards (0–1)')}</div>
+      <table class="edit"><thead><tr><th>Standard</th><th>Level / supplement</th><th>Effort multiplier</th><th>Replaces driver</th></tr></thead><tbody>
+      ${Object.values(draft.standards || {}).map((s) => {
+        const rows = [...Object.values(s.levels || {}), ...Object.values(s.supplements || {}).map((x) => ({ ...x, label: '+ ' + x.label }))];
+        return rows.map((l, i) => `<tr>${i === 0 ? `<td rowspan="${rows.length}"><b>${esc(s.name)}</b><div class="help">${esc(s.source || '')}</div></td>` : ''}
+          <td>${esc(l.label)}</td><td class="mono">×${l.effort?.low ?? 1} / ×${l.effort?.likely ?? 1} / ×${l.effort?.high ?? 1}</td>
+          ${i === 0 ? `<td rowspan="${rows.length}">${esc((s.replaces_drivers || []).join(', '))}</td>` : ''}</tr>`).join('');
+      }).join('')}</tbody></table>`;
     if (tab === 'languages') return `<p class="help">The language effort factor multiplies effort (1.0 = baseline).</p>
       <table class="edit"><thead><tr><th>Language${settingsHead('languages', 'Languages')}</th><th>Effort factor</th><th></th></tr></thead><tbody>
       ${draft.languages.map((l, i) => `<tr data-i="${i}"><td><input data-f="name" value="${esc(l.name)}"></td><td><input type="number" step="any" data-f="effort_factor" value="${l.effort_factor}"></td><td><button data-del="${i}" aria-label="Remove">✕</button></td></tr>`).join('')}
@@ -1648,7 +1784,7 @@ function settingsDialog() {
   };
   openModal(
     `<header><h2>Model settings & calibration</h2><button data-close aria-label="Close">✕</button></header>
-    <div class="body"><div class="tabs">${[['general', 'General'], ['maturity', 'Holchin growth'], ['languages', 'Languages'], ['mults', 'Effort drivers'], ['yaml', 'YAML']].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('')}</div><div id="tabBody"></div></div>
+    <div class="body"><div class="tabs">${[['general', 'General'], ['maturity', 'Holchin growth'], ['languages', 'Languages'], ['mults', 'Effort drivers'], ['standards', 'Standards'], ['yaml', 'YAML']].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join('')}</div><div id="tabBody"></div></div>
     <footer><button id="resetDefaults" style="margin-right:auto">Reset to defaults</button><button data-close>Cancel</button><button class="primary" id="applySettings">Apply</button></footer>`,
     (m, close) => {
       const draw = async () => {
@@ -1705,6 +1841,8 @@ function settingsDialog() {
           const key = String(r.key).trim().replace(/\W+/g, '_') || 'driver';
           out.multipliers[key] = { label: r.label || key, default: options[r.default] != null ? r.default : Object
               .keys(options)[0], options };
+          const desc = draft.multipliers?.[r._orig]?.description; // keep a driver's tooltip text
+          if (desc) out.multipliers[key].description = desc;
         }
         return out;
       };

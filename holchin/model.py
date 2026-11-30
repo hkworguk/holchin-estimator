@@ -46,6 +46,93 @@ from . import helpcontent
 
 # --------------------------------------------------------------------------- defaults
 
+def _t(low, likely, high):
+    return {"low": low, "likely": likely, "high": high}
+
+
+def _standards_defaults() -> dict:
+    """Built-in standards. Effort factors are relative to good non-certified practice (= 1.0).
+    DO-178C figures are indicative (AFuzion's published relative costs, read cumulatively); the
+    others are UNCALIBRATED placeholders mapped by analogous severity. Calibrate with your own data."""
+    do178_src = ("Indicative: AFuzion relative-cost figures (E to D +15%, D to C +35%, C to B +10%, "
+                 "B to A +5%, read cumulatively). Calibrate with your own projects.")
+    mapped = "UNCALIBRATED placeholder: mapped by analogous severity to DO-178C. Calibrate with your own projects."
+    lvl_a, lvl_b, lvl_c = _t(1.55, 1.80, 2.30), _t(1.50, 1.70, 2.10), _t(1.35, 1.55, 1.85)
+    lvl_d, none = _t(1.05, 1.15, 1.30), _t(1, 1, 1)
+    return {
+        "do178c": {
+            "name": "DO-178C", "scope": "Airborne software (RTCA DO-178C / EUROCAE ED-12C)", "source": do178_src,
+            "replaces_drivers": ["reliability"],
+            "levels": {
+                "A": {"label": "A - Catastrophic", "effort": lvl_a},
+                "B": {"label": "B - Hazardous", "effort": lvl_b},
+                "C": {"label": "C - Major", "effort": lvl_c},
+                "D": {"label": "D - Minor", "effort": lvl_d},
+                "E": {"label": "E - No safety effect", "effort": none},
+            },
+            "supplements": {
+                "do331": {"label": "DO-331 Model-based development", "effort": _t(1.0, 1.05, 1.15)},
+                "do332": {"label": "DO-332 Object-oriented technology", "effort": _t(1.0, 1.05, 1.12)},
+                "do333": {"label": "DO-333 Formal methods", "effort": _t(0.95, 1.05, 1.20)},
+            },
+            "overheads": [
+                {"name": "Certification plans (PSAC, SDP, SVP, SCMP, SQAP)", "effort": _t(3, 6, 10)},
+                {"name": "SOI audits 1-4 and certification liaison", "effort": _t(4, 8, 14)},
+                {"name": "SAS, SCI and certification data", "effort": _t(1, 2, 4)},
+                {"name": "Tool qualification (DO-330), per tool", "effort": _t(1, 3, 6)},
+            ],
+        },
+        "ecss_q_st_80c": {
+            "name": "ECSS-Q-ST-80C", "scope": "Space software product assurance (ECSS)", "source": mapped,
+            "replaces_drivers": ["reliability"],
+            "levels": {
+                "A": {"label": "Category A - Catastrophic", "effort": lvl_a},
+                "B": {"label": "Category B - Critical", "effort": lvl_b},
+                "C": {"label": "Category C - Major", "effort": lvl_c},
+                "D": {"label": "Category D - Minor", "effort": lvl_d},
+            },
+            "supplements": {},
+            "overheads": [
+                {"name": "Software product assurance plan and development plan", "effort": _t(3, 5, 9)},
+                {"name": "Review support (SRR, PDR, CDR, QR, AR)", "effort": _t(4, 8, 14)},
+                {"name": "Independent software verification and validation (ISVV) support", "effort": _t(6, 12, 24)},
+            ],
+        },
+        "iec61508": {
+            "name": "IEC 61508", "scope": "Functional safety of E/E/PE systems (generic)", "source": mapped,
+            "replaces_drivers": ["reliability"],
+            "levels": {
+                "SIL4": {"label": "SIL 4", "effort": lvl_a},
+                "SIL3": {"label": "SIL 3", "effort": lvl_b},
+                "SIL2": {"label": "SIL 2", "effort": lvl_c},
+                "SIL1": {"label": "SIL 1", "effort": lvl_d},
+            },
+            "supplements": {},
+            "overheads": [
+                {"name": "Safety plan and safety case", "effort": _t(3, 6, 10)},
+                {"name": "Functional safety assessment", "effort": _t(2, 5, 9)},
+            ],
+        },
+        "iso26262": {
+            "name": "ISO 26262", "scope": "Road vehicles functional safety", "source": mapped,
+            "replaces_drivers": ["reliability"],
+            "levels": {
+                "D": {"label": "ASIL D", "effort": lvl_b},
+                "C": {"label": "ASIL C", "effort": lvl_c},
+                "B": {"label": "ASIL B", "effort": _t(1.20, 1.35, 1.60)},
+                "A": {"label": "ASIL A", "effort": lvl_d},
+                "QM": {"label": "QM - Quality managed", "effort": none},
+            },
+            "supplements": {},
+            "overheads": [
+                {"name": "Safety plan and safety case", "effort": _t(3, 6, 10)},
+                {"name": "Confirmation measures (reviews, audit, assessment)", "effort": _t(2, 5, 9)},
+                {"name": "Software tool confidence / qualification", "effort": _t(1, 3, 6)},
+            ],
+        },
+    }
+
+
 DEFAULT_SETTINGS = {
     "currency": "$",
     "labour_rate_per_hour": 120.0,
@@ -94,6 +181,12 @@ DEFAULT_SETTINGS = {
     "scale_factors": {},
     # The 'spread' button on three-point inputs: low = likely x low, high = likely x high.
     "spread": {"low": 0.8, "high": 1.5},
+    # Safety / certification standards. Each component may list any number of {standard, level,
+    # supplements}. A level's effort factor is three-point (sampled, so higher levels widen the range).
+    # Several standards on one component share most activities, so: combined = largest factor x
+    # product over the others of (1 + standards_overlap x (factor - 1)).
+    "standards_overlap": 0.25,
+    "standards": _standards_defaults(),
     # Each multiplier becomes a dropdown in the "Effort adjustment" section.
     "multipliers": {
         "complexity": {"label": "Product complexity", "default": "Nominal",
@@ -122,6 +215,7 @@ SIZE_BASES = {
     "use_cases": "Use cases",
     "max": "Max of available bases",
     "average": "Average of available bases",
+    "effort": "Direct effort (PM)",
 }
 
 # Parameter registry. Types:
@@ -133,7 +227,8 @@ SIZE_BASES = {
 # tooltip (``tip``) live in help_content.yaml under ``parameters.<key>`` - the single source for
 # all help text - and parameter_schema() attaches them.
 # ``requires: <key>`` makes a parameter conditional: it is hidden and disabled in the UI
-# and treated as zero by the model unless attribute <key> is > 0. Stored values are kept.
+# and treated as zero by the model unless attribute <key> is > 0 - or, with ``requires_value``,
+# unless attribute <key> equals that value. Stored values are kept.
 BASE_PARAMETERS = [
     # -- General
     {"key": "description", "label": "Description", "type": "textarea", "section": "General", "default": ""},
@@ -144,6 +239,14 @@ BASE_PARAMETERS = [
      "options_from": "maturity", "default": "SRR"},
     {"key": "size_basis", "label": "Sizing basis", "type": "select", "section": "General",
      "options": list(SIZE_BASES), "option_labels": SIZE_BASES, "default": "sloc"},
+
+    # -- Safety & certification (list of {standard, level, supplements}; see settings.standards)
+    {"key": "standards", "label": "Standards and levels", "type": "standards", "section": "Safety & certification",
+     "default": []},
+
+    # -- Direct effort (only for the 'effort' sizing basis, e.g. certification overhead items)
+    {"key": "direct_effort_pm", "requires": "size_basis", "requires_value": "effort", "label": "Effort",
+     "type": "tri", "section": "Direct effort", "unit": "PM", "default": {"low": 0, "likely": 0, "high": 0}},
 
     # -- Existing baseline
     {"key": "existing_sloc", "label": "Existing SLOC", "type": "int", "section": "Existing baseline",
@@ -193,7 +296,7 @@ def merged_settings(settings: dict | None) -> dict:
 
     def deep(dst, src):
         for k, v in (src or {}).items():
-            if isinstance(v, dict) and isinstance(dst.get(k), dict) and k not in ("multipliers", "scale_factors"):
+            if isinstance(v, dict) and isinstance(dst.get(k), dict) and k not in ("multipliers", "scale_factors", "standards"):
                 deep(dst[k], v)
             else:
                 dst[k] = copy.deepcopy(v)
@@ -245,13 +348,16 @@ def parameter_schema(settings: dict) -> list[dict]:
     return params[:idx] + mults + params[idx:]
 
 
-_REQUIRES = {p["key"]: p["requires"] for p in BASE_PARAMETERS if p.get("requires")}
+_REQUIRES = {p["key"]: (p["requires"], p.get("requires_value")) for p in BASE_PARAMETERS if p.get("requires")}
 
 
 def parameter_active(key: str, attrs: dict) -> bool:
-    """False when ``key`` depends on another attribute (``requires``) that is not > 0."""
-    dep = _REQUIRES.get(key)
-    return dep is None or _num(attrs.get(dep)) > 0
+    """False when ``key`` depends on another attribute (``requires``) that is not > 0
+    (or, with ``requires_value``, that doesn't equal the required value)."""
+    if key not in _REQUIRES:
+        return True
+    dep, want = _REQUIRES[key]
+    return attrs.get(dep) == want if want is not None else _num(attrs.get(dep)) > 0
 
 
 def default_attributes(settings: dict) -> dict:
@@ -389,12 +495,61 @@ def percentile(sorted_vals, p):
 
 # --------------------------------------------------------------------------- component model
 
+def standards_factor(entries, settings: dict):
+    """Combine a component's standards into one three-point effort factor.
+
+    Returns (applied, (low, likely, high), replaced_drivers, warnings). Each entry's factor is its
+    level's effort x its supplements' efforts (point by point). Several standards share most of their
+    activities, so the largest factor counts in full and each other one adds only
+    ``standards_overlap`` of its uplift."""
+    registry = settings.get("standards") or {}
+    overlap = max(0.0, min(1.0, _num(settings.get("standards_overlap"), 0.25)))
+    applied, factors, replaced, warnings = [], [], {}, []
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict):
+            continue
+        std = registry.get(e.get("standard"))
+        if not std:
+            warnings.append(f"Unknown standard '{e.get('standard')}' is ignored.")
+            continue
+        lvl = (std.get("levels") or {}).get(str(e.get("level")))
+        if not lvl:
+            warnings.append(f"{std.get('name', e.get('standard'))}: unknown level '{e.get('level')}' is ignored.")
+            continue
+        f = list(tri_values(lvl.get("effort", 1)))
+        sups = []
+        for sk in e.get("supplements") or []:
+            sup = (std.get("supplements") or {}).get(sk)
+            if sup:
+                sf = tri_values(sup.get("effort", 1))
+                f = [a * b for a, b in zip(f, sf)]
+                sups.append(sup.get("label", sk))
+        name = std.get("name", e.get("standard"))
+        short = f"{name} {e.get('level')}"
+        for d in std.get("replaces_drivers") or []:
+            replaced.setdefault(d, short)
+        applied.append({"standard": e.get("standard"), "name": name, "level": e.get("level"),
+                        "label": lvl.get("label", e.get("level")), "short": short, "supplements": sups,
+                        "factor": tuple(f)})
+        factors.append(f)
+    if not factors:
+        return applied, (1.0, 1.0, 1.0), replaced, warnings
+    combined = []
+    for i in range(3):
+        vals = sorted((f[i] for f in factors), reverse=True)
+        c = vals[0]
+        for other in vals[1:]:
+            c *= 1 + overlap * (other - 1)
+        combined.append(c)
+    return applied, tuple(sorted(combined)), replaced, warnings
+
+
 class ComponentModel:
     """Evaluates one component for a given choice of input values."""
 
     TRI_KEYS = ["new_sloc", "new_requirements", "new_use_cases", "percent_design_modified",
                 "percent_code_modified", "percent_integration", "percent_requirements_modified",
-                "percent_use_cases_modified"]
+                "percent_use_cases_modified", "direct_effort_pm"]
 
     def __init__(self, attrs: dict, settings: dict):
         self.s = settings
@@ -407,17 +562,28 @@ class ComponentModel:
         self.maturity = mat.get("name")
         self.tri["growth_new"] = tri_values(mat.get("growth_new", 0))
         self.tri["growth_reused"] = tri_values(mat.get("growth_reused", 0))
+        self.standards, self.tri["standards_factor"], replaced, self.standard_warnings = \
+            standards_factor(attrs.get("standards"), settings)
 
         lang = next((l for l in settings.get("languages", []) if l.get("name") == attrs.get("language")), None)
         self.lang_factor = _num(lang.get("effort_factor"), 1.0) if lang else 1.0
         em = self.lang_factor * _num(attrs.get("extra_effort_factor"), 1.0)
         self.multipliers = {"language": self.lang_factor}
+        self.replaced_drivers = {}
         for key, m in settings.get("multipliers", {}).items():
+            label = m.get("label", key)
+            if key in replaced:  # a safety standard covers this driver: don't count it twice
+                self.replaced_drivers[key] = replaced[key]
+                self.multipliers[f"{label} (set by {replaced[key]})"] = 1.0
+                continue
             choice = attrs.get(f"mult_{key}", m.get("default"))
             f = _num(m.get("options", {}).get(choice), 1.0)
-            self.multipliers[m.get("label", key)] = f
+            self.multipliers[label] = f
             em *= f
         self.em = em
+        if self.standards:
+            self.multipliers["Standards: " + ", ".join(x["short"] for x in self.standards)] = \
+                self.tri["standards_factor"][1]
         self.existing_sloc = max(0.0, _num(attrs.get("existing_sloc")))
         self.existing_req = max(0.0, _num(attrs.get("existing_requirements")))
         self.existing_uc = max(0.0, _num(attrs.get("existing_use_cases")))
@@ -469,11 +635,17 @@ class ComponentModel:
         else:
             new = adapted = 0.0
 
+        if self.basis == "effort":  # direct effort: no size, growth, multipliers or standards
+            pm = max(0.0, v["direct_effort_pm"])
+            return {"esloc": 0.0, "new_esloc": 0.0, "adapted_esloc": 0.0, "growth_esloc": 0.0, "aaf": aaf,
+                    "effort_pm": pm, "effort_hours": pm * self.hours, "cost": pm * self.hours * self.rate,
+                    "schedule_months": schedule_months(pm, self.C, self.D), "bases": {}}
+
         g_new = new * max(0.0, v["growth_new"]) / 100.0
         g_ad = adapted * max(0.0, v["growth_reused"]) / 100.0
         esloc = new + adapted + g_new + g_ad
         ksloc = esloc / 1000.0
-        pm = self.A * (ksloc ** self.B) * self.em if ksloc > 0 else 0.0
+        pm = self.A * (ksloc ** self.B) * self.em * max(0.0, v["standards_factor"]) if ksloc > 0 else 0.0
         return {
             "esloc": esloc,
             "new_esloc": new,
@@ -606,8 +778,12 @@ def estimate(project: dict) -> dict:
             points = {w: model.point(w) for w in ("low", "likely", "pert", "high")}
             samples = simulate_component(node["id"], attrs, settings, common)
             warnings = []
-            if points["likely"]["esloc"] == 0:
+            if model.basis == "effort":
+                if points["likely"]["effort_pm"] == 0:
+                    warnings.append("No effort entered for this direct-effort item.")
+            elif points["likely"]["esloc"] == 0:
                 warnings.append("No size entered for the selected sizing basis.")
+            warnings.extend(model.standard_warnings)
             if model.basis not in points["likely"]["bases"] and points["likely"]["bases"] \
                     and model.basis in ("sloc", "requirements", "use_cases"):
                 warnings.append(f"Sizing basis '{model.basis}' has no data, but other bases do.")
@@ -616,6 +792,9 @@ def estimate(project: dict) -> dict:
             finish(node, samples, points, {
                 "multipliers": model.multipliers, "em": model.em, "maturity": model.maturity,
                 "exponent": model.B, "scale_factors": model.scale_factors,
+                "standards": [dict(x, factor=list(x["factor"])) for x in model.standards],
+                "standards_factor": list(model.tri["standards_factor"]),
+                "replaced_drivers": model.replaced_drivers, "size_basis": model.basis,
                 "components": 1, "warnings": warnings, "actuals": _actuals(attrs, points["likely"]["effort_pm"]),
                 "breakdown": {k: points["likely"][k] for k in ("new_esloc", "adapted_esloc", "growth_esloc")},
             })

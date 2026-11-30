@@ -17,6 +17,7 @@ match what the tool actually calculates:
     {{schedule_doubling}}               % schedule increase when effort doubles (2^D - 1)
     {{hours_per_year:default}}          hours per PM x 12
     {{kpi_table}}                       HTML table rows built from the KPI tooltips
+    {{standards_table}}                 HTML table rows: every standard, level and effort multiplier
 
 An unresolved placeholder renders as ``[[missing: ...]]`` (and the tests fail on it).
 The file is re-read automatically when it changes, so help can be edited without a restart.
@@ -201,6 +202,19 @@ def render(text: str, settings: dict, as_html: bool = False) -> str:
         elif name == "hours_per_year":
             h = _path(defaults if arg == "default" else settings, "hours_per_pm")
             val = None if h is None else h * 12
+        elif name == "standards_table":
+            rows = []
+            for std in (settings.get("standards") or {}).values():
+                levels = list((std.get("levels") or {}).values()) + [
+                    dict(s_, label="+ " + s_.get("label", "")) for s_ in (std.get("supplements") or {}).values()]
+                for i, lvl in enumerate(levels):
+                    e = lvl.get("effort") or {}
+                    rng = " / ".join(f"×{fmt(e.get(k, 1))}" for k in ("low", "likely", "high"))
+                    head = (f"<td rowspan=\"{len(levels)}\"><b>{html.escape(std.get('name', ''))}</b><div class=\"muted\">"
+                            f"{html.escape(std.get('scope', ''))}</div><div class=\"muted\" style=\"font-size:12px\">"
+                            f"{html.escape(std.get('source', ''))}</div></td>") if i == 0 else ""
+                    rows.append(f"<tr>{head}<td>{html.escape(lvl.get('label', ''))}</td><td class=\"num\">{rng}</td></tr>")
+            return "".join(rows)
         elif name == "kpi_table":
             kpi = ((content().get("ui") or {}).get("kpi") or {})
             return "".join(f"<tr><td>{html.escape(k)}</td><td>{html.escape(render(v.get('tip', ''), settings))}</td></tr>"
