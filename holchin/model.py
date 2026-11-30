@@ -143,7 +143,11 @@ BASE_PARAMETERS = [
     {"key": "existing_use_cases", "label": "Existing use cases", "type": "int",
      "section": "Existing baseline", "default": 0, "min": 0, "optional": True},
 
-    # -- Modification of existing
+    # -- Modification of existing (in lifecycle order: requirements -> use cases -> design -> code -> I&T)
+    {"key": "percent_requirements_modified", "requires": "existing_sloc", "label": "Requirements modified", "type": "tri_percent",
+     "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
+    {"key": "percent_use_cases_modified", "requires": "existing_sloc", "label": "Use cases modified", "type": "tri_percent",
+     "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
     {"key": "percent_design_modified", "requires": "existing_sloc", "label": "Design modified (DM)", "type": "tri_percent",
      "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0},
      "help": "% of the existing design that must change."},
@@ -153,10 +157,6 @@ BASE_PARAMETERS = [
     {"key": "percent_integration", "requires": "existing_sloc", "label": "Integration & test (IM)", "type": "tri_percent",
      "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0},
      "help": "% of the integration and test effort of new code needed to integrate the existing code."},
-    {"key": "percent_requirements_modified", "requires": "existing_sloc", "label": "Requirements modified", "type": "tri_percent",
-     "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
-    {"key": "percent_use_cases_modified", "requires": "existing_sloc", "label": "Use cases modified", "type": "tri_percent",
-     "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
 
     # -- New development
     {"key": "new_sloc", "label": "New SLOC", "type": "tri", "section": "New development",
