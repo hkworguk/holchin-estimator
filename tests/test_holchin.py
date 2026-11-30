@@ -1,7 +1,6 @@
 """Run with: python -m unittest discover -s tests"""
 
 import json
-import math
 import sys
 import threading
 import time
@@ -198,6 +197,18 @@ class ModelTests(unittest.TestCase):
         attrs = model.default_attributes(merged)
         attrs.update(new_sloc={"low": 1000, "likely": 1000, "high": 1000}, maturity="Delivered", language="C")
         self.assertAlmostEqual(model.ComponentModel(attrs, merged).em, 1.5)
+
+
+def guide_anchors(guide: dict) -> set:
+    """All section ids in the user guide structure."""
+    ids = set()
+
+    def walk(sections):
+        for sec in sections or []:
+            ids.add(sec.get("id"))
+            walk(sec.get("sections"))
+    walk(guide.get("sections"))
+    return ids - {None}
 
 
 class StandardsTests(unittest.TestCase):
@@ -426,7 +437,7 @@ class HelpTests(unittest.TestCase):
     def test_every_link_target_exists(self):
         import json
         import re
-        ids = self.hc.anchors(self.payload["guide"])
+        ids = guide_anchors(self.payload["guide"])
         ids.add("field-reference")
         used = set()
 

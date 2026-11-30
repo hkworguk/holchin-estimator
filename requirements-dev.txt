@@ -1,0 +1,6 @@
+# Development tools only (not needed to run the estimator).
+# Install into the venv:  .venv/bin/python -m pip install -r requirements-dev.txt
+#   (or, if the venv has no pip:  python3 -m pip --python .venv/bin/python install -r requirements-dev.txt)
+-r requirements.txt
+ruff>=0.6,<1        # linter: unused imports/variables, undefined names, common mistakes
+vulture>=2.11,<3    # finds unused functions, classes, variables and attributes (dead code)

@@ -2115,7 +2115,7 @@ function initChrome() {
 
 // ======================================================================= theme
 // 'light' / 'dark' set data-theme on <html>; 'system' removes it so the CSS
-// prefers-color-scheme media query follows the OS (and updates live when the OS changes).
+// CSS 'color-scheme: light dark' (and each colour's light-dark()) follows the OS, updating live when it changes.
 function getThemeMode() {
   try {
     const t = localStorage.getItem('holchin-theme');

@@ -226,7 +226,7 @@ def render(text: str, settings: dict, as_html: bool = False, ctx: dict | None = 
         return text
     try:
         return _template(text, as_html).render(ctx if ctx is not None else context(settings))
-    except Exception as e:  # noqa: BLE001 - shown in the help (and caught by the tests), never a crash
+    except Exception as e:  # shown in the help (and caught by the tests), never a crash
         return f"[[missing: {type(e).__name__}: {e}]]"
 
 
@@ -254,16 +254,3 @@ def help_payload(settings: dict, parts=("ui", "guide")) -> dict:
         kpi_tips = {label: v.get("tip", "") for label, v in (out["ui"].get("kpi") or {}).items()}
         out["guide"] = _resolve(c.get("guide") or {}, settings, False, dict(ctx, kpi_tips=kpi_tips))
     return {k: v for k, v in out.items() if k in parts}
-
-
-def anchors(guide: dict) -> set[str]:
-    """All section ids in a guide structure."""
-    out = set()
-
-    def walk(sections):
-        for s in sections or []:
-            if s.get("id"):
-                out.add(s["id"])
-            walk(s.get("sections"))
-    walk(guide.get("sections"))
-    return out

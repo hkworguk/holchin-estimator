@@ -941,7 +941,7 @@ def estimate(project: dict) -> dict:
         # a group's schedule comes from its total effort, stretched by its most stringent child's schedule factor
         sfac = max([results[ch["id"]].get("schedule_factor", 1.0) for ch in node.get("children", [])] or [1.0])
         tot["schedule_months"] = schedule_months(tot["effort_pm"], C, D) * sfac
-        for w, p in pts.items():
+        for p in pts.values():
             p["effort_hours"] = p["effort_pm"] * hours
             p["cost"] = p["effort_hours"] * rate
             p["schedule_months"] = float(schedule_months(p["effort_pm"], C, D) * sfac)

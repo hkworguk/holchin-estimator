@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import math
 import sys
 from pathlib import Path
 
@@ -30,12 +29,10 @@ import numpy as np
 from . import model, server
 
 
-def _num(v):
-    try:
-        f = float(v)
-        return f if math.isfinite(f) and f > 0 else None
-    except (TypeError, ValueError):
-        return None
+def _positive(v):
+    """The value as a float if it is a positive number, else None."""
+    f = model._num(v, 0.0)
+    return f if f > 0 else None
 
 
 def collect(project: dict):
@@ -49,7 +46,7 @@ def collect(project: dict):
                 walk(n.get("children", []), path + [n["name"]])
                 continue
             a = n.get("attributes") or {}
-            actual = _num(a.get("actual_effort_pm"))
+            actual = _positive(a.get("actual_effort_pm"))
             if actual is None:
                 continue
             m = model.ComponentModel(a, s)
@@ -57,20 +54,14 @@ def collect(project: dict):
             ksloc = p["esloc"] / 1000.0
             rows.append({
                 "path": path, "name": n["name"], "actual": actual, "predicted": p["effort_pm"],
-                "ksloc": ksloc, "em": m.em, "sf_exp": m.B - _num_default(s["effort"].get("B"), 1.1),
-                "actual_sched": _num(a.get("actual_schedule_months")), "predicted_sched": p["schedule_months"],
+                "ksloc": ksloc, "em": m.em, "sf_exp": m.B - model._num(s["effort"].get("B"), 1.1),
+                "actual_sched": _positive(a.get("actual_schedule_months")), "predicted_sched": p["schedule_months"],
                 "standards": [x["short"] for x in m.standards], "standards_factor": m.tri["standards_factor"][1],
             })
 
     walk(project.get("tree", []), [])
     return rows, s
 
-
-def _num_default(v, d):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return d
 
 
 def accuracy(pairs):
