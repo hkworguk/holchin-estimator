@@ -757,7 +757,8 @@ function renderResults() {
   if (!r) { box.innerHTML = '<div class="card wide empty">Computing…</div>';
     $('#kpis').innerHTML = ''; return; }
   if (kinfo) kinfo.textContent = n.type === 'component' ?
-    `${r.maturity || ''} · EM ×${(r.em ?? 1).toFixed(2)}` :
+    `${r.maturity || ''} · EM ×${(r.em ?? 1).toFixed(2)}` +
+    (r.scale_factors && Object.keys(r.scale_factors).length ? ` · exponent ${r.exponent.toFixed(3)}` : '') :
     `${r.components} component${r.components === 1 ? '' : 's'}`;
   $('#warnings').innerHTML = (r.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join('');
 
@@ -773,7 +774,7 @@ function renderResults() {
     kpi('Schedule P50', METRICS.schedule_months.fmt(s.p50), `P80 ${METRICS.schedule_months.fmt(s.p80)}`),
     kpi('Size (likely)', fmtN(r.points.likely.esloc) + ' ESLOC',
       `MC P50 ${fmtCompact(z.p50)} · P90 ${fmtCompact(z.p90)}`),
-  ].join('');
+  ].join('') + actualKpi(r, n);
 
   const m = S.metric;
   const seg =
@@ -803,6 +804,17 @@ function renderResults() {
     renderResults(); }));
   drawCharts();
 }
+// Shown when the component (or components under a group) record an actual_effort_pm attribute.
+function actualKpi(r, n) {
+  const a = r.actuals;
+  if (!a || !a.effort_pm) return '';
+  const ratio = a.predicted_pm / a.effort_pm;
+  const diff = (ratio - 1) * 100;
+  const verdict = Math.abs(diff) < 0.5 ? 'matches actual' : `${diff > 0 ? '+' : ''}${diff.toFixed(0)}% ${diff > 0 ? 'over' : 'under'}`;
+  const scope = n.type === 'group' ? ` (${a.count} of ${r.components})` : '';
+  return kpi('Actual effort' + scope, METRICS.effort_pm.fmt(a.effort_pm),
+    `Most likely estimate ${fmtN(a.predicted_pm, 1)} PM · ${verdict}`);
+}
 const kpi = (l, v, s) =>
   `<div class="kpi"><div class="lbl">${esc(l)}</div><div class="val">${esc(v)}</div><div class="sub">${esc(s)}</div></div>`;
 const card = (title, desc, chart, cls = '', extra = '') =>
@@ -827,6 +839,15 @@ function pointsTable(r) {
 }
 
 // ----------------------------------------------------------------------- chart primitives
+// A domain with (almost) no spread - e.g. all inputs are single-point values - would make the
+// axis ticks collapse into identical labels. Widen it to +/-5% around the value instead.
+function spanDomain(lo, hi) {
+  const mid = (lo + hi) / 2,
+    ref = Math.max(Math.abs(mid), 1);
+  if ((hi - lo) / ref < 0.01) return [mid - 0.05 * ref, mid + 0.05 * ref, true];
+  return [lo, hi, false];
+}
+
 function niceTicks(lo, hi, count = 5) {
   if (!(hi > lo)) { hi = lo + 1; }
   const span = hi - lo,
@@ -878,10 +899,15 @@ function chartHist(r, m, W) {
   const d = r.mc[m],
     H = 230,
     M = { l: 44, r: 14, t: 26, b: 34 };
-  const { edges, counts } = d.hist;
+  let { edges, counts } = d.hist;
   const n = counts.reduce((a, b) => a + b, 0) || 1;
-  const x0 = edges[0],
-    x1 = edges[edges.length - 1];
+  const [x0, x1, flat] = spanDomain(edges[0], edges[edges.length - 1]);
+  if (flat) { // no spread: draw one narrow bar holding every run
+    const mid = (edges[0] + edges[edges.length - 1]) / 2,
+      half = (x1 - x0) * 0.008;
+    edges = [mid - half, mid + half];
+    counts = [n];
+  }
   const ymax = Math.max(...counts) / n;
   const yt = niceTicks(0, ymax * 1.05, 4);
   const x = scale(x0, x1, M.l, W - M.r),
@@ -928,8 +954,7 @@ function chartSCurve(r, m, W) {
     H = 230,
     M = { l: 44, r: 16, t: 14, b: 34 };
   const pts = d.cdf;
-  const x0 = pts[0][0],
-    x1 = pts[pts.length - 1][0];
+  const [x0, x1] = spanDomain(pts[0][0], pts[pts.length - 1][0]);
   const x = scale(x0, x1, M.l, W - M.r),
     y = scale(0, 1, H - M.b, M.t);
   const fmt = METRICS[m];
@@ -943,7 +968,8 @@ function chartSCurve(r, m, W) {
     `<text x="${x(t)}" y="${H - M.b + 16}" text-anchor="middle">${fmt.tick(t)}</text>`).join('');
   g +=
     `<text x="${(M.l + W - M.r) / 2}" y="${H - 3}" text-anchor="middle" class="t-muted">${fmt.label}${fmt.unit ? ' (' + fmt.unit + ')' : ''}</text>`;
-  const line = pts.map(([v, p], i) => `${i ? 'L' : 'M'}${x(v).toFixed(1)},${y(p).toFixed(1)}`).join('');
+  const line = [[x0, 0], ...pts, [x1, 1]].map(([v, p], i) => `${i ? 'L' : 'M'}${x(v).toFixed(1)},${y(p).toFixed(1)}`)
+    .join('');
   g += `<path d="${line}L${x(x1)},${y(0)}L${x(x0)},${y(0)}Z" fill="var(--series-1)" opacity=".10"/>`;
   g += `<path d="${line}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>`;
   const st = d.stats;
@@ -1018,10 +1044,7 @@ function chartThree(r, m, W) {
     M = { l: 16, r: 16 },
     axisY = 78;
   const vals = [P.low[m], P.likely[m], P.pert[m], P.high[m], st.p5, st.p95];
-  let lo = Math.min(...vals),
-    hi = Math.max(...vals);
-  if (hi - lo < 1e-9) { lo -= 1;
-    hi += 1; }
+  const [lo, hi] = spanDomain(Math.min(...vals), Math.max(...vals));
   const pad = (hi - lo) * 0.06;
   const x = scale(lo - pad, hi + pad, M.l, W - M.r);
   let g = '';

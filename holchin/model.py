@@ -87,6 +87,9 @@ DEFAULT_SETTINGS = {
         {"name": "Assembly", "effort_factor": 1.40},
         {"name": "Other", "effort_factor": 1.00},
     ],
+    # Optional COCOMO II-style scale factors: each becomes a dropdown and its value is
+    # added to the effort exponent as B + 0.01 * sum(SF). None by default.
+    "scale_factors": {},
     # Each multiplier becomes a dropdown in the "Effort adjustment" section.
     "multipliers": {
         "complexity": {"label": "Product complexity", "default": "Nominal",
@@ -189,7 +192,7 @@ def merged_settings(settings: dict | None) -> dict:
 
     def deep(dst, src):
         for k, v in (src or {}).items():
-            if isinstance(v, dict) and isinstance(dst.get(k), dict) and k != "multipliers":
+            if isinstance(v, dict) and isinstance(dst.get(k), dict) and k not in ("multipliers", "scale_factors"):
                 deep(dst[k], v)
             else:
                 dst[k] = copy.deepcopy(v)
@@ -213,6 +216,13 @@ def parameter_schema(settings: dict) -> list[dict]:
         mults.append({"key": f"mult_{key}", "label": m.get("label", key), "type": "select",
                       "section": "Effort adjustment", "options": opts,
                       "option_labels": {o: f"{o} (×{m['options'][o]:g})" for o in opts},
+                      "default": m.get("default", opts[0] if opts else None)})
+    # scale factors add to the size exponent (COCOMO II style): B + 0.01 * sum(SF)
+    for key, m in settings.get("scale_factors", {}).items():
+        opts = list(m.get("options", {}))
+        mults.append({"key": f"sf_{key}", "label": m.get("label", key) + " (exponent)", "type": "select",
+                      "section": "Effort adjustment", "options": opts,
+                      "option_labels": {o: f"{o} (+{m['options'][o]:g})" for o in opts},
                       "default": m.get("default", opts[0] if opts else None)})
     idx = next(i for i, p in enumerate(params) if p["key"] == "extra_effort_factor")
     return params[:idx] + mults + params[idx:]
@@ -402,6 +412,11 @@ class ComponentModel:
         self.w = (_num(w.get("design"), 0.4), _num(w.get("code"), 0.3), _num(w.get("integration"), 0.3))
         e = settings.get("effort", {})
         self.A, self.B = _num(e.get("A"), 2.94), _num(e.get("B"), 1.1)
+        self.scale_factors = {}
+        for key, m in settings.get("scale_factors", {}).items():
+            choice = attrs.get(f"sf_{key}", m.get("default"))
+            self.scale_factors[m.get("label", key)] = _num(m.get("options", {}).get(choice), 0.0)
+        self.B += 0.01 * sum(self.scale_factors.values())
         sc = settings.get("schedule", {})
         self.C, self.D = _num(sc.get("C"), 3.67), _num(sc.get("D"), 0.318)
         self.hours = _num(settings.get("hours_per_pm"), 152)
@@ -539,6 +554,15 @@ def summarise(samples: list[float], bins=30) -> dict:
     return {"stats": stats, "hist": {"edges": edges, "counts": counts}, "cdf": cdf}
 
 
+def _actuals(attrs: dict, predicted_pm: float):
+    """Recorded actual effort for a component (custom attribute ``actual_effort_pm``), if any.
+    Groups sum these over the components that have actuals, alongside the matching predictions."""
+    actual = _num(attrs.get("actual_effort_pm"), 0.0)
+    if actual <= 0:
+        return None
+    return {"effort_pm": actual, "predicted_pm": predicted_pm, "count": 1}
+
+
 def estimate(project: dict) -> dict:
     """Estimate every node in the tree. Returns {node_id: result}."""
     settings = merged_settings(project.get("settings"))
@@ -573,7 +597,8 @@ def estimate(project: dict) -> dict:
                 warnings.append("Existing requirements/use cases are ignored until Existing SLOC is entered.")
             finish(node, samples, points, {
                 "multipliers": model.multipliers, "em": model.em, "maturity": model.maturity,
-                "components": 1, "warnings": warnings,
+                "exponent": model.B, "scale_factors": model.scale_factors,
+                "components": 1, "warnings": warnings, "actuals": _actuals(attrs, points["likely"]["effort_pm"]),
                 "breakdown": {k: points["likely"][k] for k in ("new_esloc", "adapted_esloc", "growth_esloc")},
             })
             return samples, points, 1
@@ -582,9 +607,13 @@ def estimate(project: dict) -> dict:
                    "growth_esloc": 0.0, "bases": {}} for w in ("low", "likely", "pert", "high")}
         count = 0
         children = []
+        actuals = None
         for ch in node.get("children", []):
             s, p, c = walk(ch)
             count += c
+            ca = results[ch["id"]].get("actuals")
+            if ca:
+                actuals = {k: (actuals or {}).get(k, 0) + v for k, v in ca.items()}
             for m in tot:
                 if m == "schedule_months":
                     continue
@@ -606,7 +635,7 @@ def estimate(project: dict) -> dict:
             p["effort_hours"] = p["effort_pm"] * hours
             p["cost"] = p["effort_hours"] * rate
             p["schedule_months"] = schedule_months(p["effort_pm"], C, D)
-        finish(node, tot, pts, {"components": count, "children": children, "warnings": [],
+        finish(node, tot, pts, {"components": count, "children": children, "warnings": [], "actuals": actuals,
                                 "breakdown": {k: pts["likely"][k] for k in
                                               ("new_esloc", "adapted_esloc", "growth_esloc")}})
         return tot, pts, count

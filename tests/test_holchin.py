@@ -151,6 +151,34 @@ class ModelTests(unittest.TestCase):
         mods = [k for k, p in schema.items() if p["section"] == "Modification of existing"]
         self.assertTrue(mods and all(schema[k].get("requires") == "existing_sloc" for k in mods))
 
+    def test_scale_factors_add_to_exponent(self):
+        s = model.merged_settings({"effort": {"A": 2.94, "B": 0.91},
+                                   "scale_factors": {"pmat": {"label": "PMAT", "default": "Nominal",
+                                                              "options": {"Nominal": 4.68, "High": 3.12}}}})
+        self.assertIn("sf_pmat", [p["key"] for p in model.parameter_schema(s)])
+        attrs = model.default_attributes(s)
+        attrs.update(new_sloc={"low": 10000, "likely": 10000, "high": 10000}, maturity="Delivered", language="C")
+        for k in s["multipliers"]:
+            attrs[f"mult_{k}"] = "Nominal" if "Nominal" in s["multipliers"][k]["options"] else attrs[f"mult_{k}"]
+        attrs["mult_process_maturity"] = "Level 3"
+        m = model.ComponentModel(attrs, s)
+        self.assertAlmostEqual(m.B, 0.91 + 0.0468)
+        self.assertAlmostEqual(m.point("likely")["effort_pm"], 2.94 * 10 ** (0.91 + 0.0468), places=6)
+        # defaults have no scale factors, so existing projects are unchanged
+        self.assertEqual(model.merged_settings(None)["scale_factors"], {})
+
+    def test_actuals_roll_up(self):
+        c1 = self.comp(new_sloc={"low": 5000, "likely": 5000, "high": 5000}, actual_effort_pm=30)
+        c2 = self.comp(new_sloc={"low": 2000, "likely": 2000, "high": 2000}, actual_effort_pm=10)
+        c3 = self.comp(new_sloc={"low": 2000, "likely": 2000, "high": 2000})
+        res = model.estimate({"settings": {"monte_carlo": {"iterations": 100}},
+                              "tree": [{"id": "g", "type": "group", "name": "g", "children": [c1, c2, c3]}]})["results"]
+        self.assertIsNone(res[c3["id"]]["actuals"])
+        g = res["g"]["actuals"]
+        self.assertEqual((g["effort_pm"], g["count"]), (40, 2))
+        self.assertAlmostEqual(g["predicted_pm"], res[c1["id"]]["points"]["likely"]["effort_pm"]
+                               + res[c2["id"]]["points"]["likely"]["effort_pm"])
+
     def test_legacy_pct_keys_migrated(self):
         p = model.normalise_project({"tree": [{"name": "x", "attributes": {
             "pct_code_modified": {"low": 5, "likely": 10, "high": 20}}}]})
@@ -167,6 +195,48 @@ class ModelTests(unittest.TestCase):
         attrs = model.default_attributes(merged)
         attrs.update(new_sloc={"low": 1000, "likely": 1000, "high": 1000}, maturity="Delivered", language="C")
         self.assertAlmostEqual(model.ComponentModel(attrs, merged).em, 1.5)
+
+
+class ValidationTests(unittest.TestCase):
+    def setUp(self):
+        from holchin import validate
+        self.v = validate
+        self.project = server.from_yaml((ROOT / "examples" / "model_validation_baseline.yaml").read_text())
+
+    def test_baseline_integrity(self):
+        comps = []
+
+        def walk(ns):
+            for n in ns:
+                walk(n["children"]) if n["type"] == "group" else comps.append(n)
+        walk(self.project["tree"])
+        self.assertEqual(len(comps), 155)
+        self.assertTrue(all(c["attributes"]["actual_effort_pm"] > 0 for c in comps))
+        self.assertTrue(all(c["attributes"]["maturity"] == "Delivered" for c in comps))
+
+    def test_matches_published_cocomo2_formula(self):
+        rows, s = self.v.collect(self.project)
+        r = next(r for r in rows if r["name"].startswith("NASA93 #1 "))
+        a = next(n for g in self.project["tree"][1]["children"] for n in g["children"]
+                 if n["name"] == r["name"])["attributes"]
+        sfs = sum(s["scale_factors"][k]["options"][a["sf_" + k]] for k in s["scale_factors"])
+        ems = 1.0
+        for k in s["multipliers"]:
+            ems *= s["multipliers"][k]["options"][a["mult_" + k]]
+        expected = 2.94 * ems * (a["new_sloc"]["likely"] / 1000) ** (0.91 + 0.01 * sfs)
+        self.assertAlmostEqual(r["predicted"], expected, places=9)
+
+    def test_report_and_calibration(self):
+        import io
+        buf = io.StringIO()
+        res = self.v.report(self.project, out=buf)
+        self.assertEqual(len(res["rows"]), 155)
+        acc = self.v.accuracy([(r["predicted"], r["actual"]) for r in res["rows"]])
+        self.assertTrue(0 < acc["pred25"] < 1 and acc["mmre"] > 0)
+        # calibration must remove the geometric bias in-sample
+        cal = self.v.accuracy([(self.v.predict_ab(r, res["calibration"]), r["actual"]) for r in res["rows"]])
+        self.assertAlmostEqual(cal["bias"], 1.0, places=6)
+        self.assertIn("Leave-one-out", buf.getvalue())
 
 
 class ServerTests(unittest.TestCase):

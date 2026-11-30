@@ -62,7 +62,7 @@ For each component, for every Monte Carlo run and for the low / likely / PERT / 
    - `use_cases`: `(new UCs + existing UCs × %modified) × SLOC/use case`
    - `max` / `average`: of whichever bases have data
 2. **Holchin growth**: new and adapted ESLOC are each grown by a three-point % range that depends on programme maturity (Concept → SRR → SDR → PDR → CDR → TRR → Delivered).
-3. **Effort** `PM = A × KESLOC^B × language factor × Π multipliers`
+3. **Effort** `PM = A × KESLOC^(B + 0.01·ΣSF) × language factor × Π multipliers`. The optional scale factors (SF, COCOMO II style) are set in `settings.scale_factors`. There are none by default, which makes the exponent simply B.
 4. **Schedule** `months = C × PM^D`. **Cost** `= PM × hours/PM × rate`.
 
 Groups add their components run by run. A **correlation** setting (a Gaussian-copula
@@ -75,6 +75,46 @@ percentiles. Results are reproducible because the random seed is fixed.
 > coefficients (COCOMO II nominal values), the language factors and the multipliers are
 > reasonable starting points, not organisational data. Edit them in **Settings**. They
 > are saved in the project YAML so each estimate keeps its own calibration.
+
+## Validating against actuals
+
+[examples/model_validation_baseline.yaml](examples/model_validation_baseline.yaml) contains
+**155 completed projects with recorded actual effort, schedule and defects**:
+
+| Dataset | Projects | Source |
+|---|---|---|
+| COCOMO81 | 62 of 63 | Boehm, *Software Engineering Economics* (1981), via PROMISE [doi:10.5281/zenodo.268424](https://doi.org/10.5281/zenodo.268424) |
+| NASA93 | 93 | NASA projects 1971–1987, collected by J. Hihn (JPL), via PROMISE [doi:10.5281/zenodo.268419](https://doi.org/10.5281/zenodo.268419) |
+
+The data is CC BY 4.0 (Tim Menzies, tera-PROMISE). Each project is a component that
+holds its size, its COCOMO II driver ratings, and its actuals as custom attributes
+(`actual_effort_pm`, `actual_schedule_months`, `actual_defects`). The driver values
+are the COCOMO II.2000 tunings as published in Menzies et al.,
+[*Negative Results for Software Effort Estimation*](https://arxiv.org/abs/1609.05563)
+(Fig. 5). I checked the tool's output against that paper's formula on every project.
+COCOMO81 record 40 is left out because its row in the source file is malformed: one
+numeric field is missing and there is no way to tell which.
+
+```bash
+python3 -m holchin.validate examples/model_validation_baseline.yaml            # accuracy report
+python3 -m holchin.validate examples/model_validation_baseline.yaml --csv out.csv
+```
+
+The report gives MMRE, MdMRE, PRED(25) and bias overall and per group. It then fits a
+local calibration for A and B and reports leave-one-out accuracy, so the gain from
+calibrating isn't overstated. In the UI, any component or group with actuals gets an
+**Actual effort** tile beside the estimate.
+
+The command works on **any** project file. Add `actual_effort_pm` (and optionally
+`actual_schedule_months`) as custom attributes on your own completed components to
+validate against your organisation's history. That's the data that matters most.
+
+To rebuild the baseline from the source files, see
+[tools/build_validation_baseline.py](tools/build_validation_baseline.py).
+
+What this does **not** validate: Holchin growth (these are delivered sizes, so maturity
+is *Delivered*), the requirements and use-case sizing bases, language factors, or the
+reuse adjustment. No public per-project data exists for those that I could verify.
 
 ## YAML format
 
@@ -122,8 +162,11 @@ fields you care about.
 holchin/model.py     parameter registry, defaults, estimation and Monte Carlo
 holchin/yamlio.py    dependency-free YAML reader/writer
 holchin/server.py    http.server JSON API + static files
+holchin/validate.py  estimate-vs-actual accuracy report and local calibration
 holchin/static/      single-page UI (index.html, app.js, app.css)
 examples/sample.yaml worked example
+examples/model_validation_baseline.yaml   155 historical projects with actuals
+tools/build_validation_baseline.py        rebuilds the baseline from the PROMISE files
 ```
 
 ```bash
