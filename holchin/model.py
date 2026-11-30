@@ -39,8 +39,9 @@ import copy
 import hashlib
 import json
 import math
-import random
 import uuid
+
+import numpy as np
 
 from . import helpcontent
 
@@ -507,27 +508,19 @@ def pert_mean(t):
 
 
 def tri_inv(u, t):
-    """Inverse CDF of the triangular distribution."""
+    """Inverse CDF of the triangular distribution (u may be a NumPy array)."""
     a, m, b = t
     if b <= a:
-        return a
+        return np.full_like(u, a, dtype=float)
     fc = (m - a) / (b - a)
-    if u < fc:
-        return a + math.sqrt(u * (b - a) * (m - a))
-    return b - math.sqrt((1 - u) * (b - a) * (b - m))
+    return np.where(u < fc, a + np.sqrt(u * (b - a) * (m - a)), b - np.sqrt((1 - u) * (b - a) * (b - m)))
 
 
-def _phi(z):
-    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
-
-
-def percentile(sorted_vals, p):
-    if not sorted_vals:
-        return 0.0
-    k = (len(sorted_vals) - 1) * p
-    f = math.floor(k)
-    c = min(f + 1, len(sorted_vals) - 1)
-    return sorted_vals[f] + (sorted_vals[c] - sorted_vals[f]) * (k - f)
+def _py(v):
+    """NumPy scalars / 0-d arrays -> Python floats, recursively (for JSON results)."""
+    if isinstance(v, dict):
+        return {k: _py(x) for k, x in v.items()}
+    return float(v) if isinstance(v, (np.generic, np.ndarray)) else v
 
 
 # --------------------------------------------------------------------------- component model
@@ -707,53 +700,50 @@ class ComponentModel:
         self.rate = _num(settings.get("labour_rate_per_hour"), 100)
 
     def evaluate(self, v: dict) -> dict:
-        """v maps TRI_KEYS (+ growth) to scalar values."""
-        dm, cm, im = (max(0.0, min(100.0, v[k])) / 100.0 for k in
+        """v maps TRI_KEYS (+ growth) to values: scalars for a point estimate, or NumPy arrays to
+        evaluate every Monte Carlo run at once."""
+        pos = lambda k: np.maximum(0.0, v[k])  # noqa: E731
+        dm, cm, im = (np.clip(v[k], 0.0, 100.0) / 100.0 for k in
                       ("percent_design_modified", "percent_code_modified", "percent_integration"))
         if self.credit:  # e.g. code certified at a lower level still needs re-verification
-            dm = max(dm, _num(self.credit.get("min_dm")) / 100.0)
-            cm = max(cm, _num(self.credit.get("min_cm")) / 100.0)
-            im = max(im, _num(self.credit.get("min_im")) / 100.0)
+            dm = np.maximum(dm, _num(self.credit.get("min_dm")) / 100.0)
+            cm = np.maximum(cm, _num(self.credit.get("min_cm")) / 100.0)
+            im = np.maximum(im, _num(self.credit.get("min_im")) / 100.0)
         aaf = self.w[0] * dm + self.w[1] * cm + self.w[2] * im
-        bases = {}
-        new_s, adapt_s = max(0.0, v["new_sloc"]), self.existing_sloc * aaf
-        if new_s or adapt_s:
-            bases["sloc"] = (new_s, adapt_s)
-        rq_new = max(0.0, v["new_requirements"]) * self.sloc_per_req
-        rq_ad = self.existing_req * max(0.0, v["percent_requirements_modified"]) / 100.0 * self.sloc_per_req
-        if rq_new or rq_ad:
-            bases["requirements"] = (rq_new, rq_ad)
-        uc_new = max(0.0, v["new_use_cases"]) * self.sloc_per_uc
-        uc_ad = self.existing_uc * max(0.0, v["percent_use_cases_modified"]) / 100.0 * self.sloc_per_uc
-        if uc_new or uc_ad:
-            bases["use_cases"] = (uc_new, uc_ad)
-
-        if self.basis in ("sloc", "requirements", "use_cases"):
-            new, adapted = bases.get(self.basis, (0.0, 0.0))
-        elif bases:
+        # each sizing basis as (new, adapted); a basis "has data" where its total is > 0
+        bases = {
+            "sloc": (pos("new_sloc"), self.existing_sloc * aaf),
+            "requirements": (pos("new_requirements") * self.sloc_per_req,
+                             self.existing_req * pos("percent_requirements_modified") / 100.0 * self.sloc_per_req),
+            "use_cases": (pos("new_use_cases") * self.sloc_per_uc,
+                          self.existing_uc * pos("percent_use_cases_modified") / 100.0 * self.sloc_per_uc),
+        }
+        if self.basis in bases:
+            new, adapted = bases[self.basis]
+        else:  # max / average over the bases that have data (per run)
+            news, adapts = (np.array(np.broadcast_arrays(*(b[i] for b in bases.values())), dtype=float)
+                            for i in (0, 1))
+            totals = news + adapts
             if self.basis == "max":
-                new, adapted = max(bases.values(), key=lambda p: p[0] + p[1])
+                pick = np.argmax(totals, axis=0)
+                new, adapted = (np.take_along_axis(a, pick[None], axis=0)[0] for a in (news, adapts))
             else:
-                n = len(bases)
-                new = sum(p[0] for p in bases.values()) / n
-                adapted = sum(p[1] for p in bases.values()) / n
-        else:
-            new = adapted = 0.0
+                count = np.maximum(1, (totals > 0).sum(axis=0))
+                new, adapted = news.sum(axis=0) / count, adapts.sum(axis=0) / count
 
         if self.basis == "effort":  # direct effort: no size, growth, multipliers or standards
-            pm = max(0.0, v["direct_effort_pm"])
+            pm = pos("direct_effort_pm")
             acts = {self.direct_activity: pm}
             return {"esloc": 0.0, "new_esloc": 0.0, "adapted_esloc": 0.0, "growth_esloc": 0.0, "aaf": aaf,
                     "effort_pm": pm, "effort_hours": pm * self.hours, "cost": pm * self.hours * self.rate,
                     "schedule_months": schedule_months(pm, self.C, self.D), "bases": {},
                     "activities": acts, "activities_base": dict(acts), "verification_floor_pm": 0.0}
 
-        g_new = new * max(0.0, v["growth_new"]) / 100.0
-        g_ad = adapted * max(0.0, v["growth_reused"]) / 100.0
+        g_new = new * pos("growth_new") / 100.0
+        g_ad = adapted * pos("growth_reused") / 100.0
         esloc = new + adapted + g_new + g_ad
-        ksloc = esloc / 1000.0
-        base = self.A * (ksloc ** self.B) * self.em if ksloc > 0 else 0.0
-        acts, acts_base, floor_pm = self._activities(base, max(0.0, v["standards_factor"]), v)
+        base = self.A * (esloc / 1000.0) ** self.B * self.em
+        acts, acts_base, floor_pm = self._activities(base, pos("standards_factor"), v)
         pm = sum(acts.values())
         return {
             "activities": acts, "activities_base": acts_base, "verification_floor_pm": floor_pm,
@@ -766,7 +756,7 @@ class ComponentModel:
             "effort_hours": pm * self.hours,
             "cost": pm * self.hours * self.rate,
             "schedule_months": schedule_months(pm, self.C, self.D) * self.schedule_factor,
-            "bases": {k: p[0] + p[1] for k, p in bases.items()},
+            "bases": {k: p[0] + p[1] for k, p in bases.items() if np.any(p[0] + p[1] > 0)},
         }
 
     def _activities(self, base: float, factor: float, v: dict):
@@ -780,23 +770,24 @@ class ComponentModel:
             u = 1 + (factor - 1) * self.extra_profile.get(n, 0.0) / norm if norm > 0 else factor
             acts[n] = base * sh * u
         floor_pm = 0.0
-        if self.ver_hours > 0:
-            reqs = max(0.0, v["new_requirements"]) + \
-                self.existing_req * max(0.0, v["percent_requirements_modified"]) / 100.0
-            floor_pm = reqs * self.ver_hours / self.hours if self.hours else 0.0
-            if floor_pm > acts.get(self.ver_activity, 0.0):
-                acts[self.ver_activity] = floor_pm
+        if self.ver_hours > 0 and self.hours:
+            reqs = np.maximum(0.0, v["new_requirements"]) + \
+                self.existing_req * np.maximum(0.0, v["percent_requirements_modified"]) / 100.0
+            floor_pm = reqs * self.ver_hours / self.hours
+            acts[self.ver_activity] = np.maximum(acts.get(self.ver_activity, 0.0), floor_pm)
         return acts, acts_base, floor_pm
 
     def point(self, which: str) -> dict:
         if which == "pert":
-            return self.evaluate({k: pert_mean(t) for k, t in self.tri.items()})
+            return _py(self.evaluate({k: pert_mean(t) for k, t in self.tri.items()}))
         i = {"low": 0, "likely": 1, "high": 2}[which]
-        return self.evaluate({k: t[i] for k, t in self.tri.items()})
+        return _py(self.evaluate({k: t[i] for k, t in self.tri.items()}))
 
 
 def schedule_months(pm, C, D):
-    return C * (pm ** D) if pm > 0 else 0.0
+    """C x PM^D (0 for no effort); pm may be a NumPy array."""
+    pm = np.maximum(pm, 0.0)
+    return np.where(pm > 0, C * pm ** D, 0.0)
 
 
 # --------------------------------------------------------------------------- estimation engine
@@ -806,71 +797,59 @@ _CACHE: dict[str, dict] = {}
 _CACHE_MAX = 2000
 
 
-def _common_normals(n, seed):
-    rng = random.Random(f"common-{seed}")
-    return [rng.gauss(0, 1) for _ in range(n)]
+def _rng(label: str) -> np.random.Generator:
+    """A reproducible random generator for a label (e.g. seed + component id)."""
+    return np.random.default_rng(int.from_bytes(hashlib.sha256(label.encode()).digest()[:8], "little"))
 
 
 def simulate_component(node_id, attrs, settings, common):
-    """Monte Carlo samples (lists) for a component; cached on its inputs."""
+    """Monte Carlo samples (NumPy arrays) for a component; cached on its inputs.
+
+    Inputs are correlated through a Gaussian copula: each input's normal draw mixes the common
+    (programme-wide) factor with its own noise, and the rank of that draw becomes its quantile in
+    the input's triangular distribution - so marginals stay exactly triangular."""
     mc = settings.get("monte_carlo", {})
     n = len(common)
-    rho = max(0.0, min(1.0, _num(mc.get("correlation"), 0.0)))
-    key = hashlib.sha1(json.dumps([node_id, attrs, settings], sort_keys=True, default=str)
-                       .encode()).hexdigest()
+    key = hashlib.sha1(json.dumps([node_id, attrs, settings, n], sort_keys=True, default=str).encode()).hexdigest()
     if key in _CACHE:
         return _CACHE[key]
     model = ComponentModel(attrs, settings)
-    rng = random.Random(f"{mc.get('seed', 0)}-{node_id}")
-    a, b = math.sqrt(rho), math.sqrt(1 - rho)
-    keys = list(model.tri)
-    out = {m: [0.0] * n for m in METRICS}
-    out["new_esloc"] = [0.0] * n
-    out["adapted_esloc"] = [0.0] * n
-    for i in range(n):
-        zc = common[i]
-        v = {}
-        for k in keys:
-            t = model.tri[k]
-            if t[0] == t[2]:
-                v[k] = t[0]
-            else:
-                # growth is a programme-level risk: fully tied to the common factor
-                u = _phi(a * zc + b * rng.gauss(0, 1)) if not k.startswith("growth") \
-                    else _phi(math.sqrt(max(rho, GROWTH_MIN_CORRELATION)) * zc
-                              + math.sqrt(1 - max(rho, GROWTH_MIN_CORRELATION)) * rng.gauss(0, 1))
-                v[k] = tri_inv(u, t)
-        r = model.evaluate(v)
-        for m in out:
-            out[m][i] = r[m]
+    rng = _rng(f"{mc.get('seed', 0)}-{node_id}")
+    rho = max(0.0, min(1.0, _num(mc.get("correlation"), 0.0)))
+    v = {}
+    for k, t in model.tri.items():
+        if t[0] == t[2]:
+            v[k] = t[0]
+            continue
+        r = max(rho, GROWTH_MIN_CORRELATION) if k.startswith("growth") else rho  # growth: programme-wide
+        z = math.sqrt(r) * common + math.sqrt(1 - r) * rng.standard_normal(n)
+        u = (np.argsort(np.argsort(z)) + 0.5) / n  # ranks -> uniform quantiles
+        v[k] = tri_inv(u, t)
+    r = model.evaluate(v)
+    out = {m: np.broadcast_to(np.asarray(r[m], dtype=float), (n,)) for m in METRICS + ["new_esloc", "adapted_esloc"]}
     if len(_CACHE) > _CACHE_MAX:
         _CACHE.clear()
     _CACHE[key] = out
     return out
 
 
-def summarise(samples: list[float], bins=30) -> dict:
-    s = sorted(samples)
-    n = len(s)
-    if n == 0:
+PERCENTILES = (5, 10, 20, 50, 70, 80, 90, 95)
+
+
+def summarise(samples, bins=30) -> dict:
+    s = np.sort(np.asarray(samples, dtype=float))
+    if s.size == 0:
         return {}
-    mean = sum(s) / n
-    var = sum((x - mean) ** 2 for x in s) / max(1, n - 1)
-    stats = {"min": s[0], "max": s[-1], "mean": mean, "sd": math.sqrt(var)}
-    for p in (5, 10, 20, 50, 70, 80, 90, 95):
-        stats[f"p{p}"] = percentile(s, p / 100)
-    lo, hi = s[0], s[-1]
-    if hi - lo < 1e-9:
-        edges = [lo, lo + 1e-9]
-        counts = [n]
+    stats = {"min": s[0], "max": s[-1], "mean": s.mean(), "sd": s.std(ddof=1) if s.size > 1 else 0.0}
+    stats.update(zip((f"p{p}" for p in PERCENTILES), np.percentile(s, PERCENTILES)))
+    if s[-1] - s[0] < 1e-9:
+        counts, edges = np.array([s.size]), np.array([s[0], s[0] + 1e-9])
     else:
-        width = (hi - lo) / bins
-        edges = [lo + i * width for i in range(bins + 1)]
-        counts = [0] * bins
-        for x in s:
-            counts[min(bins - 1, int((x - lo) / width))] += 1
-    cdf = [[percentile(s, p / 100), p / 100] for p in range(0, 101, 2)]
-    return {"stats": stats, "hist": {"edges": edges, "counts": counts}, "cdf": cdf}
+        counts, edges = np.histogram(s, bins=bins)
+    cdf_p = np.arange(0, 101, 2)
+    return {"stats": {k: float(x) for k, x in stats.items()},
+            "hist": {"edges": edges.tolist(), "counts": counts.tolist()},
+            "cdf": [[float(x), p / 100] for x, p in zip(np.percentile(s, cdf_p), cdf_p)]}
 
 
 def _actuals(attrs: dict, predicted_pm: float):
@@ -886,7 +865,7 @@ def estimate(project: dict) -> dict:
     """Estimate every node in the tree. Returns {node_id: result}."""
     settings = merged_settings(project.get("settings"))
     n = max(100, min(50000, int(_num(settings["monte_carlo"].get("iterations"), 3000))))
-    common = _common_normals(n, settings["monte_carlo"].get("seed", 0))
+    common = _rng(f"common-{settings['monte_carlo'].get('seed', 0)}").standard_normal(n)
     C, D = _num(settings["schedule"]["C"], 3.67), _num(settings["schedule"]["D"], 0.318)
     hours, rate = _num(settings["hours_per_pm"], 152), _num(settings["labour_rate_per_hour"], 100)
     results = {}
@@ -935,7 +914,7 @@ def estimate(project: dict) -> dict:
                 "breakdown": {k: points["likely"][k] for k in ("new_esloc", "adapted_esloc", "growth_esloc")},
             })
             return samples, points, 1
-        tot = {m: [0.0] * n for m in METRICS + ["new_esloc", "adapted_esloc"]}
+        tot = {m: np.zeros(n) for m in METRICS + ["new_esloc", "adapted_esloc"]}
         pts = {w: {"esloc": 0.0, "effort_pm": 0.0, "new_esloc": 0.0, "adapted_esloc": 0.0,
                    "growth_esloc": 0.0, "bases": {}} for w in ("low", "likely", "pert", "high")}
         count = 0
@@ -948,11 +927,7 @@ def estimate(project: dict) -> dict:
             if ca:
                 actuals = {k: (actuals or {}).get(k, 0) + v for k, v in ca.items()}
             for m in tot:
-                if m == "schedule_months":
-                    continue
-                sm, tm = s[m], tot[m]
-                for i in range(n):
-                    tm[i] += sm[i]
+                tot[m] += s[m]  # run by run; group schedule is recomputed from total effort below
             for w in pts:
                 for k in ("esloc", "effort_pm", "new_esloc", "adapted_esloc", "growth_esloc"):
                     pts[w][k] += p[w][k]
@@ -965,11 +940,11 @@ def estimate(project: dict) -> dict:
                              "likely": r["points"]["likely"]["effort_pm"]})
         # a group's schedule comes from its total effort, stretched by its most stringent child's schedule factor
         sfac = max([results[ch["id"]].get("schedule_factor", 1.0) for ch in node.get("children", [])] or [1.0])
-        tot["schedule_months"] = [schedule_months(x, C, D) * sfac for x in tot["effort_pm"]]
+        tot["schedule_months"] = schedule_months(tot["effort_pm"], C, D) * sfac
         for w, p in pts.items():
             p["effort_hours"] = p["effort_pm"] * hours
             p["cost"] = p["effort_hours"] * rate
-            p["schedule_months"] = schedule_months(p["effort_pm"], C, D) * sfac
+            p["schedule_months"] = float(schedule_months(p["effort_pm"], C, D) * sfac)
         acts, acts_base = {}, {}
         for ch in node.get("children", []):
             for k, d in (("activities", acts), ("activities_base", acts_base)):

@@ -2,7 +2,7 @@
 
 A software estimation tool with an interactive web UI. It is written in Python (3.9+),
 with a small set of well-supported third-party packages listed in `requirements.txt`
-(PyYAML, Jinja2, markdown-it-py, FastAPI, uvicorn). The UI is plain HTML/CSS/JS with hand-drawn SVG charts and no CDN
+(PyYAML, Jinja2, markdown-it-py, FastAPI, uvicorn, NumPy). The UI is plain HTML/CSS/JS with hand-drawn SVG charts and no CDN
 downloads, so it works offline.
 
 ```bash
@@ -231,7 +231,7 @@ fields you care about.
 ## Layout and tests
 
 ```
-holchin/model.py     parameter registry, defaults, estimation and Monte Carlo
+holchin/model.py     parameter registry, defaults, estimation and Monte Carlo (vectorised with NumPy)
 holchin/yamlio.py    YAML load/dump (thin wrapper over PyYAML: safe loader, house output style)
 holchin/server.py    FastAPI app (JSON API under /api, static UI) run by uvicorn
 holchin/validate.py  estimate-vs-actual accuracy report and local calibration

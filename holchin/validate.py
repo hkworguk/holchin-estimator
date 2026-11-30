@@ -22,9 +22,10 @@ from __future__ import annotations
 import argparse
 import csv
 import math
-import statistics
 import sys
 from pathlib import Path
+
+import numpy as np
 
 from . import model, server
 
@@ -74,19 +75,14 @@ def _num_default(v, d):
 
 def accuracy(pairs):
     """pairs: list of (predicted, actual)."""
-    pairs = [(p, a) for p, a in pairs if p and p > 0 and a and a > 0]
-    if not pairs:
+    pairs = np.array([(p, a) for p, a in pairs if p and p > 0 and a and a > 0], dtype=float).reshape(-1, 2)
+    if not len(pairs):
         return None
-    mre = [abs(p - a) / a for p, a in pairs]
-    logr = [math.log(p / a) for p, a in pairs]
-    return {
-        "n": len(pairs),
-        "mmre": statistics.fmean(mre),
-        "mdmre": statistics.median(mre),
-        "pred25": sum(m <= 0.25 for m in mre) / len(mre),
-        "pred30": sum(m <= 0.30 for m in mre) / len(mre),
-        "bias": math.exp(statistics.fmean(logr)),
-    }
+    p, a = pairs.T
+    mre = np.abs(p - a) / a
+    return {"n": len(pairs), "mmre": float(mre.mean()), "mdmre": float(np.median(mre)),
+            "pred25": float((mre <= 0.25).mean()), "pred30": float((mre <= 0.30).mean()),
+            "bias": float(np.exp(np.log(p / a).mean()))}
 
 
 def standards_breakdown(rows):
@@ -100,14 +96,14 @@ def standards_breakdown(rows):
 
     def corr(rs):
         rs = [r for r in rs if r["predicted"] > 0]
-        return math.exp(statistics.fmean(math.log(r["actual"] / r["predicted"]) for r in rs)) if rs else None
+        return float(np.exp(np.mean(np.log([r["actual"] / r["predicted"] for r in rs])))) if rs else None
     c_none = corr([r for r in rows if not r.get("standards")]) or 1.0
     out = {}
     labels = sorted({r["standards"][0] for r in rows if len(r.get("standards") or []) == 1})
     for label in labels:
         rs = [r for r in rows if r.get("standards") == [label]]
         c = corr(rs)
-        current = statistics.fmean(r["standards_factor"] for r in rs)
+        current = float(np.mean([r["standards_factor"] for r in rs]))
         out[label] = {"accuracy": accuracy([(r["predicted"], r["actual"]) for r in rs]), "n": len(rs),
                       "current": current, "suggested": current * c / c_none if c else None}
     multi = [r for r in rows if len(r.get("standards") or []) > 1]
@@ -119,20 +115,15 @@ def standards_breakdown(rows):
 
 def fit_ab(rows):
     """Least-squares fit of log(actual/EM) - sf_exp*log(K) = log A + B*log(K). Returns (A, B)."""
-    xs, ys = [], []
-    for r in rows:
-        if r["ksloc"] > 0:
-            x = math.log(r["ksloc"])
-            xs.append(x)
-            ys.append(math.log(r["actual"] / r["em"]) - r["sf_exp"] * x)
-    if len(xs) < 3:
+    rs = [r for r in rows if r["ksloc"] > 0]
+    if len(rs) < 3:
         return None
-    mx, my = statistics.fmean(xs), statistics.fmean(ys)
-    sxx = sum((x - mx) ** 2 for x in xs)
-    if sxx == 0:
+    x = np.log([r["ksloc"] for r in rs])
+    y = np.log([r["actual"] / r["em"] for r in rs]) - np.array([r["sf_exp"] for r in rs]) * x
+    if np.ptp(x) == 0:
         return None
-    b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
-    return math.exp(my - b * mx), b
+    b, log_a = np.polyfit(x, y, 1)
+    return float(np.exp(log_a)), float(b)
 
 
 def predict_ab(r, ab):

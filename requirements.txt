@@ -4,3 +4,4 @@ Jinja2>=3.1,<4            # help text templates (tooltips and user guide in holc
 markdown-it-py>=3,<5      # optional Markdown for user-guide sections ('format: markdown')
 fastapi>=0.115,<1         # web API and static file serving (holchin/server.py)
 uvicorn>=0.30,<1          # ASGI server that runs the FastAPI app
+numpy>=2.0,<3             # Monte Carlo simulation and statistics (vectorised)

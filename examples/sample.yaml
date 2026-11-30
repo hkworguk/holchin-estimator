@@ -6,14 +6,14 @@ project:
   description: Example estimate for the Holchin estimator.
   version: 1
 settings:
-  currency: "£"
+  currency: £
   labour_rate_per_hour: 120
   hours_per_pm: 152
   effort: {A: 2.94, B: 1.1}
   schedule: {C: 3.67, D: 0.318}
   adaptation_weights: {design: 0.4, code: 0.3, integration: 0.3}
   sizing: {sloc_per_requirement: 120, sloc_per_use_case: 900}
-  monte_carlo: {iterations: 3000, seed: 1234, correlation: 0.3}
+  monte_carlo: {iterations: 50000, seed: 1234, correlation: 0.3}
   maturity:
     - name: Concept / Proposal
       growth_new: {low: 20, likely: 55, high: 100}
@@ -39,7 +39,7 @@ settings:
   languages:
     - {name: C, effort_factor: 1}
     - {name: C++, effort_factor: 1}
-    - {name: "C#", effort_factor: 0.95}
+    - {name: C#, effort_factor: 0.95}
     - {name: Java, effort_factor: 0.95}
     - {name: Python, effort_factor: 0.9}
     - {name: JavaScript / TypeScript, effort_factor: 0.95}
@@ -51,6 +51,192 @@ settings:
     - {name: VHDL / Verilog, effort_factor: 1.2}
     - {name: Assembly, effort_factor: 1.4}
     - {name: Other, effort_factor: 1}
+  scale_factors: {}
+  spread: {low: 0.8, high: 1.5}
+  standards_overlap: 0.25
+  activities:
+    - {name: Requirements, share: 0.1, uplift_weight: 1}
+    - {name: Design, share: 0.16, uplift_weight: 0.7}
+    - {name: Code & unit test, share: 0.26, uplift_weight: 0.15}
+    - {name: Integration & test, share: 0.18, uplift_weight: 1}
+    - {name: Verification & coverage, share: 0.14, uplift_weight: 3}
+    - {name: CM & QA, share: 0.08, uplift_weight: 2}
+    - {name: Management, share: 0.08, uplift_weight: 0.7}
+    - {name: Certification & liaison, share: 0, uplift_weight: 0}
+  verification_activity: Verification & coverage
+  direct_effort_activity: Certification & liaison
+  certification_credit:
+    - name: Certified at this level or higher
+      min_dm: 0
+      min_cm: 0
+      min_im: 0
+    - {name: Certified at a lower level, min_dm: 10, min_cm: 0, min_im: 50}
+    - name: Developed to a defined process, not certified
+      min_dm: 20
+      min_cm: 5
+      min_im: 75
+    - {name: No certification evidence, min_dm: 30, min_cm: 10, min_im: 100}
+    - name: COTS / third-party (no lifecycle data)
+      min_dm: 0
+      min_cm: 0
+      min_im: 100
+  standards:
+    do178c:
+      name: DO-178C
+      scope: Airborne software (RTCA DO-178C / EUROCAE ED-12C)
+      source: 'Indicative: AFuzion relative-cost figures (E to D +15%, D to C +35%, C to B +10%, B to A +5%, read cumulatively).
+        Calibrate with your own projects.'
+      replaces_drivers: [reliability]
+      levels:
+        A:
+          label: A - Catastrophic
+          effort: {low: 1.55, likely: 1.8, high: 2.3}
+          schedule: 1.15
+          verification_hours_per_requirement: 10
+        B:
+          label: B - Hazardous
+          effort: {low: 1.5, likely: 1.7, high: 2.1}
+          schedule: 1.12
+          verification_hours_per_requirement: 8
+        C:
+          label: C - Major
+          effort: {low: 1.35, likely: 1.55, high: 1.85}
+          schedule: 1.08
+          verification_hours_per_requirement: 6
+        D:
+          label: D - Minor
+          effort: {low: 1.05, likely: 1.15, high: 1.3}
+          schedule: 1.03
+          verification_hours_per_requirement: 3
+        E:
+          label: E - No safety effect
+          effort: {low: 1, likely: 1, high: 1}
+          schedule: 1
+          verification_hours_per_requirement: 0
+      supplements:
+        do331:
+          label: DO-331 Model-based development
+          effort: {low: 1, likely: 1.05, high: 1.15}
+        do332:
+          label: DO-332 Object-oriented technology
+          effort: {low: 1, likely: 1.05, high: 1.12}
+        do333:
+          label: DO-333 Formal methods
+          effort: {low: 0.95, likely: 1.05, high: 1.2}
+      overheads:
+        - name: Certification plans (PSAC, SDP, SVP, SCMP, SQAP)
+          effort: {low: 3, likely: 6, high: 10}
+        - name: SOI audits 1-4 and certification liaison
+          effort: {low: 4, likely: 8, high: 14}
+        - name: SAS, SCI and certification data
+          effort: {low: 1, likely: 2, high: 4}
+        - name: Tool qualification (DO-330), per tool
+          effort: {low: 1, likely: 3, high: 6}
+    ecss_q_st_80c:
+      name: ECSS-Q-ST-80C
+      scope: Space software product assurance (ECSS)
+      source: 'UNCALIBRATED placeholder: mapped by analogous severity to DO-178C. Calibrate with your own projects.'
+      replaces_drivers: [reliability]
+      levels:
+        A:
+          label: Category A - Catastrophic
+          effort: {low: 1.55, likely: 1.8, high: 2.3}
+          schedule: 1.15
+          verification_hours_per_requirement: 10
+        B:
+          label: Category B - Critical
+          effort: {low: 1.5, likely: 1.7, high: 2.1}
+          schedule: 1.12
+          verification_hours_per_requirement: 8
+        C:
+          label: Category C - Major
+          effort: {low: 1.35, likely: 1.55, high: 1.85}
+          schedule: 1.08
+          verification_hours_per_requirement: 6
+        D:
+          label: Category D - Minor
+          effort: {low: 1.05, likely: 1.15, high: 1.3}
+          schedule: 1.03
+          verification_hours_per_requirement: 3
+      supplements: {}
+      overheads:
+        - name: Software product assurance plan and development plan
+          effort: {low: 3, likely: 5, high: 9}
+        - name: Review support (SRR, PDR, CDR, QR, AR)
+          effort: {low: 4, likely: 8, high: 14}
+        - name: Independent software verification and validation (ISVV) support
+          effort: {low: 6, likely: 12, high: 24}
+    iec61508:
+      name: IEC 61508
+      scope: Functional safety of E/E/PE systems (generic)
+      source: 'UNCALIBRATED placeholder: mapped by analogous severity to DO-178C. Calibrate with your own projects.'
+      replaces_drivers: [reliability]
+      levels:
+        SIL4:
+          label: SIL 4
+          effort: {low: 1.55, likely: 1.8, high: 2.3}
+          schedule: 1.15
+          verification_hours_per_requirement: 10
+        SIL3:
+          label: SIL 3
+          effort: {low: 1.5, likely: 1.7, high: 2.1}
+          schedule: 1.12
+          verification_hours_per_requirement: 8
+        SIL2:
+          label: SIL 2
+          effort: {low: 1.35, likely: 1.55, high: 1.85}
+          schedule: 1.08
+          verification_hours_per_requirement: 6
+        SIL1:
+          label: SIL 1
+          effort: {low: 1.05, likely: 1.15, high: 1.3}
+          schedule: 1.03
+          verification_hours_per_requirement: 3
+      supplements: {}
+      overheads:
+        - name: Safety plan and safety case
+          effort: {low: 3, likely: 6, high: 10}
+        - name: Functional safety assessment
+          effort: {low: 2, likely: 5, high: 9}
+    iso26262:
+      name: ISO 26262
+      scope: Road vehicles functional safety
+      source: 'UNCALIBRATED placeholder: mapped by analogous severity to DO-178C. Calibrate with your own projects.'
+      replaces_drivers: [reliability]
+      levels:
+        D:
+          label: ASIL D
+          effort: {low: 1.5, likely: 1.7, high: 2.1}
+          schedule: 1.12
+          verification_hours_per_requirement: 8
+        C:
+          label: ASIL C
+          effort: {low: 1.35, likely: 1.55, high: 1.85}
+          schedule: 1.08
+          verification_hours_per_requirement: 6
+        B:
+          label: ASIL B
+          effort: {low: 1.2, likely: 1.35, high: 1.6}
+          schedule: 1.05
+          verification_hours_per_requirement: 4
+        A:
+          label: ASIL A
+          effort: {low: 1.05, likely: 1.15, high: 1.3}
+          schedule: 1.03
+          verification_hours_per_requirement: 3
+        QM:
+          label: QM - Quality managed
+          effort: {low: 1, likely: 1, high: 1}
+          schedule: 1
+          verification_hours_per_requirement: 0
+      supplements: {}
+      overheads:
+        - name: Safety plan and safety case
+          effort: {low: 3, likely: 6, high: 10}
+        - name: Confirmation measures (reviews, audit, assessment)
+          effort: {low: 2, likely: 5, high: 9}
+        - name: Software tool confidence / qualification
+          effort: {low: 1, likely: 3, high: 6}
   multipliers:
     complexity:
       label: Product complexity
@@ -111,7 +297,7 @@ tree:
               description: |-
                 Re-host of legacy planner with new optimiser.
                 Keeps the existing scheduling kernel.
-              owner: ""
+              owner: ''
               language: Java
               maturity: SRR
               size_basis: sloc
@@ -146,7 +332,7 @@ tree:
             name: Planning UI
             attributes:
               description: The User Interface elements
-              owner: ""
+              owner: ''
               language: JavaScript / TypeScript
               maturity: SRR
               size_basis: sloc
@@ -183,7 +369,7 @@ tree:
             name: Telemetry Processing
             attributes:
               description: Telemetry services
-              owner: ""
+              owner: ''
               language: C++
               maturity: PDR
               size_basis: sloc
@@ -215,7 +401,7 @@ tree:
             name: Archive & Reporting
             attributes:
               description: Archive and reporting services
-              owner: ""
+              owner: ''
               language: Python
               maturity: SRR
               size_basis: requirements
@@ -251,8 +437,8 @@ tree:
         type: component
         name: Guidance & Control
         attributes:
-          description: ""
-          owner: ""
+          description: ''
+          owner: ''
           language: C
           maturity: SDR / SFR
           size_basis: sloc
@@ -286,8 +472,8 @@ tree:
         type: component
         name: Payload Interface
         attributes:
-          description: ""
-          owner: ""
+          description: ''
+          owner: ''
           language: C
           maturity: Concept / Proposal
           size_basis: sloc
@@ -321,8 +507,8 @@ tree:
         type: component
         name: FPGA Firmware
         attributes:
-          description: ""
-          owner: ""
+          description: ''
+          owner: ''
           language: VHDL / Verilog
           maturity: Concept / Proposal
           size_basis: sloc
