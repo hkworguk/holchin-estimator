@@ -243,7 +243,12 @@ examples/model_validation_baseline.yaml   155 historical projects with actuals
 tools/build_validation_baseline.py        rebuilds the baseline from the PROMISE files
 ```
 
+Development tools (pytest, ruff, vulture) are in `requirements-dev.txt`:
+
 ```bash
-python3 -m unittest discover -s tests            # YAML, model, and HTTP API tests
+.venv/bin/python -m pip install -r requirements-dev.txt   # or: python3 -m pip --python .venv/bin/python install -r requirements-dev.txt
+.venv/bin/python -m pytest                       # YAML, model, standards, help, validation and HTTP API tests
+.venv/bin/python -m pytest -k standards          # just the tests whose names match
+.venv/bin/ruff check holchin tests tools         # lint
 # UI self-test: start with examples/sample.yaml, then open http://127.0.0.1:8765/selftest.html
 ```
