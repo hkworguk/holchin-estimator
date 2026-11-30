@@ -118,6 +118,9 @@ SIZE_BASES = {
 #   text, textarea, number, int, percent, select, tri (three-point number),
 #   tri_percent (three-point percentage)
 # ``options_from`` names a settings list whose ``name`` fields populate a select.
+# ``required`` / ``optional`` only affect the label shown in the UI.
+# ``requires: <key>`` makes a parameter conditional: it is hidden and disabled in the UI
+# and treated as zero by the model unless attribute <key> is > 0. Stored values are kept.
 BASE_PARAMETERS = [
     # -- General
     {"key": "description", "label": "Description", "type": "textarea", "section": "General", "default": ""},
@@ -133,25 +136,26 @@ BASE_PARAMETERS = [
 
     # -- Existing baseline
     {"key": "existing_sloc", "label": "Existing SLOC", "type": "int", "section": "Existing baseline",
-     "default": 0, "min": 0, "unit": "SLOC"},
+     "default": 0, "min": 0, "unit": "SLOC", "required": True,
+     "help": "Required for an existing baseline. Leave at 0 for all-new development."},
     {"key": "existing_requirements", "label": "Existing requirements", "type": "int",
-     "section": "Existing baseline", "default": 0, "min": 0},
+     "section": "Existing baseline", "default": 0, "min": 0, "optional": True},
     {"key": "existing_use_cases", "label": "Existing use cases", "type": "int",
-     "section": "Existing baseline", "default": 0, "min": 0},
+     "section": "Existing baseline", "default": 0, "min": 0, "optional": True},
 
     # -- Modification of existing
-    {"key": "percent_design_modified", "label": "Design modified (DM)", "type": "tri_percent",
+    {"key": "percent_design_modified", "requires": "existing_sloc", "label": "Design modified (DM)", "type": "tri_percent",
      "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0},
      "help": "% of the existing design that must change."},
-    {"key": "percent_code_modified", "label": "Code modified (CM)", "type": "tri_percent",
+    {"key": "percent_code_modified", "requires": "existing_sloc", "label": "Code modified (CM)", "type": "tri_percent",
      "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0},
      "help": "% of the existing code that must change."},
-    {"key": "percent_integration", "label": "Integration & test (IM)", "type": "tri_percent",
+    {"key": "percent_integration", "requires": "existing_sloc", "label": "Integration & test (IM)", "type": "tri_percent",
      "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0},
      "help": "% of the integration and test effort of new code needed to integrate the existing code."},
-    {"key": "percent_requirements_modified", "label": "Requirements modified", "type": "tri_percent",
+    {"key": "percent_requirements_modified", "requires": "existing_sloc", "label": "Requirements modified", "type": "tri_percent",
      "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
-    {"key": "percent_use_cases_modified", "label": "Use cases modified", "type": "tri_percent",
+    {"key": "percent_use_cases_modified", "requires": "existing_sloc", "label": "Use cases modified", "type": "tri_percent",
      "section": "Modification of existing", "default": {"low": 0, "likely": 0, "high": 0}},
 
     # -- New development
@@ -212,6 +216,15 @@ def parameter_schema(settings: dict) -> list[dict]:
                       "default": m.get("default", opts[0] if opts else None)})
     idx = next(i for i, p in enumerate(params) if p["key"] == "extra_effort_factor")
     return params[:idx] + mults + params[idx:]
+
+
+_REQUIRES = {p["key"]: p["requires"] for p in BASE_PARAMETERS if p.get("requires")}
+
+
+def parameter_active(key: str, attrs: dict) -> bool:
+    """False when ``key`` depends on another attribute (``requires``) that is not > 0."""
+    dep = _REQUIRES.get(key)
+    return dep is None or _num(attrs.get(dep)) > 0
 
 
 def default_attributes(settings: dict) -> dict:
@@ -359,7 +372,8 @@ class ComponentModel:
     def __init__(self, attrs: dict, settings: dict):
         self.s = settings
         self.a = attrs
-        self.tri = {k: tri_values(attrs.get(k)) for k in self.TRI_KEYS}
+        self.tri = {k: (0.0, 0.0, 0.0) if not parameter_active(k, attrs) else tri_values(attrs.get(k))
+                    for k in self.TRI_KEYS}
         mat_name = attrs.get("maturity")
         mats = settings.get("maturity") or [{"name": "-", "growth_new": 0, "growth_reused": 0}]
         mat = next((m for m in mats if m.get("name") == mat_name), mats[0])
@@ -555,6 +569,8 @@ def estimate(project: dict) -> dict:
             if model.basis not in points["likely"]["bases"] and points["likely"]["bases"] \
                     and model.basis in ("sloc", "requirements", "use_cases"):
                 warnings.append(f"Sizing basis '{model.basis}' has no data, but other bases do.")
+            if model.existing_sloc <= 0 and (model.existing_req > 0 or model.existing_uc > 0):
+                warnings.append("Existing requirements/use cases are ignored until Existing SLOC is entered.")
             finish(node, samples, points, {
                 "multipliers": model.multipliers, "em": model.em, "maturity": model.maturity,
                 "components": 1, "warnings": warnings,

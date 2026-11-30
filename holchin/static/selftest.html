@@ -57,6 +57,22 @@ async function settle() { await wait(50); for (let i = 0; i < 100 && (S.busy || 
       // edit a tri field
       select(planner.id);
       await wait(50);
+      // "Modification of existing" depends on Existing SLOC
+      const modSec = () => document.querySelector('details.section[data-sec="Modification of existing"]');
+      const cmInput = () => document.querySelector('.field[data-key="percent_code_modified"] input');
+      const es = document.querySelector('.field[data-key="existing_sloc"] input');
+      const origSloc = es.value, origCm = JSON.stringify(planner.attributes.percent_code_modified);
+      if (+origSloc <= 0) { es.value = 1000; es.dispatchEvent(new Event('input')); }
+      ok(!modSec().hidden && !cmInput().disabled, 'modification section shown with existing SLOC');
+      es.value = 0; es.dispatchEvent(new Event('input'));
+      ok(modSec().hidden && cmInput().disabled, 'modification section hidden + disabled without existing SLOC');
+      ok(JSON.stringify(planner.attributes.percent_code_modified) === origCm, 'hidden values are kept');
+      es.value = ''; es.dispatchEvent(new Event('input'));
+      ok(modSec().hidden, 'blank existing SLOC also hides modification');
+      es.value = origSloc; es.dispatchEvent(new Event('input'));
+      ok(+origSloc <= 0 || !modSec().hidden, 'restoring existing SLOC shows modification again');
+      ok(document.querySelector('.field[data-key="existing_sloc"] .req') &&
+        document.querySelector('.field[data-key="existing_requirements"] .opt'), 'required / optional label marks');
       const f = document.querySelector('.field[data-key="new_sloc"]');
       const before = S.results[planner.id].points.likely.esloc;
       const lk = f.querySelector('input[data-k="likely"]');

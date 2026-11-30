@@ -125,6 +125,32 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(p["tree"][1]["type"], "group")
         self.assertTrue(p["tree"][1]["children"][0]["id"])
 
+    def test_modification_ignored_without_existing_sloc(self):
+        mod = {"low": 50, "likely": 50, "high": 50}
+        attrs = self.comp(existing_sloc=0, existing_requirements=100, size_basis="requirements",
+                          percent_requirements_modified=mod, percent_code_modified=mod,
+                          new_requirements={"low": 10, "likely": 10, "high": 10},
+                          maturity="Delivered", sloc_per_requirement=50)["attributes"]
+        m = model.ComponentModel(attrs, self.s)
+        self.assertEqual(m.tri["percent_code_modified"], (0.0, 0.0, 0.0))
+        self.assertAlmostEqual(m.point("likely")["esloc"], 500)  # new reqs only; existing ignored
+        attrs["existing_sloc"] = 1000
+        self.assertAlmostEqual(model.ComponentModel(attrs, self.s).point("likely")["esloc"], 500 + 100 * 0.5 * 50)
+        # stored values are kept, and the warning explains why they're ignored
+        attrs["existing_sloc"] = 0
+        self.assertEqual(attrs["percent_code_modified"], mod)
+        c = {"id": "c1", "type": "component", "name": "c", "attributes": attrs}
+        res = model.estimate({"settings": {"monte_carlo": {"iterations": 100}}, "tree": [c]})["results"]
+        self.assertTrue(any("Existing SLOC" in w for w in res["c1"]["warnings"]))
+
+    def test_schema_flags(self):
+        schema = {p["key"]: p for p in model.parameter_schema(self.s)}
+        self.assertTrue(schema["existing_sloc"].get("required"))
+        self.assertTrue(schema["existing_requirements"].get("optional"))
+        self.assertTrue(schema["existing_use_cases"].get("optional"))
+        mods = [k for k, p in schema.items() if p["section"] == "Modification of existing"]
+        self.assertTrue(mods and all(schema[k].get("requires") == "existing_sloc" for k in mods))
+
     def test_legacy_pct_keys_migrated(self):
         p = model.normalise_project({"tree": [{"name": "x", "attributes": {
             "pct_code_modified": {"low": 5, "likely": 10, "high": 20}}}]})

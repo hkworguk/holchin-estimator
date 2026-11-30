@@ -1235,7 +1235,11 @@ function renderEditor(n) {
   ed.innerHTML = html;
 
   $$('details.section', ed).forEach((d) => d.addEventListener('toggle', () => { openState[d.dataset.sec] = d.open; }));
-  const set = (key, val) => mutate(() => { attrs[key] = val; }, { coalesce: n.id + key, tree: false });
+  const set = (key, val) => {
+    mutate(() => { attrs[key] = val; }, { coalesce: n.id + key, tree: false });
+    if (DEPENDENCIES().has(key)) applyConditions(ed, attrs);
+  };
+  applyConditions(ed, attrs);
   for (const p of S.schema) {
     const f = $(`.field[data-key="${CSS.escape(p.key)}"]`, ed);
     if (!f) continue;
@@ -1296,6 +1300,33 @@ function renderEditor(n) {
 }
 const round = (v) => Math.round(v * 100) / 100;
 
+// Keys that other parameters depend on via `requires`.
+const DEPENDENCIES = () => new Set(S.schema.filter((p) => p.requires).map((p) => p.requires));
+const paramActive = (p, attrs) => !p.requires || (+attrs[p.requires] || 0) > 0;
+
+// Hide & disable parameters whose `requires` attribute is not > 0, and hide a section
+// when all of its fields are hidden. Stored values are kept; the model ignores them.
+function applyConditions(ed, attrs) {
+  for (const p of S.schema) {
+    if (!p.requires) continue;
+    const f = $(`.field[data-key="${CSS.escape(p.key)}"]`, ed);
+    if (!f) continue;
+    const on = paramActive(p, attrs);
+    f.hidden = !on;
+    $$('input,select,textarea,button', f).forEach((el) => { el.disabled = !on; });
+  }
+  for (const d of $$('details.section[data-sec]', ed)) {
+    const fields = $$('.field', d);
+    d.hidden = fields.length > 0 && fields.every((f) => f.hidden);
+  }
+}
+
+function labelMark(p) {
+  if (p.required) return ' <span class="req" title="Required">*</span>';
+  if (p.optional) return ' <span class="opt">optional</span>';
+  return '';
+}
+
 function fieldHtml(p, val) {
   const help = p.help ? `<div class="help">${esc(p.help)}</div>` : '';
   const unit = p.type === 'percent' ? '%' : p.unit || '';
@@ -1307,7 +1338,7 @@ function fieldHtml(p, val) {
     const bad = !(v.low <= v.likely && v.likely <= v.high) ? 'bad' : '';
     ctl = `<div class="tri">${['low', 'likely', 'high'].map((k) => `<div><div class="sub">${k === 'likely' ? 'Most likely' : k}</div><input type="number" min="0" ${max} step="any" data-k="${k}" class="${bad}" value="${esc(v[k])}" aria-label="${esc(p.label)} ${k}"></div>`).join('')}${triSvg(v)}</div>
       <div class="pert-note">${triNote(v, p)}</div>`;
-    return `<div class="field" data-key="${esc(p.key)}"><label class="lbl"><span>${esc(p.label)}${p.type === 'tri_percent' ? ' (%)' : unit ? ` (${esc(unit)})` : ''}</span><button data-spread type="button" style="padding:0 6px;font-size:11px" title="Fill low/high from most likely (−20% / +50%)">spread</button></label>${ctl}${help}</div>`;
+    return `<div class="field" data-key="${esc(p.key)}"><label class="lbl"><span>${esc(p.label)}${p.type === 'tri_percent' ? ' (%)' : unit ? ` (${esc(unit)})` : ''}${labelMark(p)}</span><button data-spread type="button" style="padding:0 6px;font-size:11px" title="Fill low/high from most likely (−20% / +50%)">spread</button></label>${ctl}${help}</div>`;
   }
   if (p.type === 'select') {
     const opts = (p.options || []).slice();
@@ -1324,7 +1355,7 @@ function fieldHtml(p, val) {
     ctl =
       `<div class="unit-wrap"><input type="number" ${attrs} value="${val ?? ''}" placeholder="${p.default === null ? 'default' : ''}" aria-label="${esc(p.label)}">${unit ? `<span class="unit">${esc(unit)}</span>` : ''}</div>`;
   }
-  return `<div class="field" data-key="${esc(p.key)}"><label class="lbl"><span>${esc(p.label)}</span></label>${ctl}${help}</div>`;
+  return `<div class="field" data-key="${esc(p.key)}"><label class="lbl"><span>${esc(p.label)}${labelMark(p)}</span></label>${ctl}${help}</div>`;
 }
 
 function triSvg(v) {
