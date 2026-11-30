@@ -455,6 +455,29 @@ class HelpTests(unittest.TestCase):
         self.assertNotIn('"help":', self.model_src)
         self.assertNotIn('"description":', self.model_src)
 
+    def test_templates_are_strict_escaped_and_formatted(self):
+        s = model.merged_settings(None)
+        # a misspelt name is reported, never silently blank
+        self.assertIn("[[missing:", self.hc.render("{{ setting.no_such_key }}", s))
+        self.assertIn("[[missing:", self.hc.render("{{ growth('No such level', 'new') }}", s))
+        # numbers formatted, pct filter
+        self.assertEqual(self.hc.render("{{ setting.hours_per_pm * 1000 }} / {{ setting.adaptation_weights.design | pct }}", s),
+                         "152,000 / 40%")
+        # inserted values are escaped in HTML (guide) but not in plain text (tooltips, escaped by the browser)
+        s2 = model.merged_settings({"currency": "<b>£</b>"})
+        self.assertEqual(self.hc.render("{{ setting.currency }}", s2, as_html=True), "&lt;b&gt;£&lt;/b&gt;")
+        self.assertEqual(self.hc.render("{{ setting.currency }}", s2), "<b>£</b>")
+        # template markup itself is trusted: tags written in the content file are kept
+        self.assertEqual(self.hc.render("<b>{{ 1 + 1 }}</b>", s, as_html=True), "<b>2</b>")
+
+    def test_markdown_sections(self):
+        files = next(x for x in self.payload["guide"]["sections"] if x["id"] == "files")
+        self.assertEqual(files.get("format"), "markdown")
+        self.assertIn("<ul>", files["body"])
+        self.assertIn("<strong>Save</strong>", files["body"])
+        self.assertIn("<code>holchin/help_content.yaml</code>", files["body"])
+        self.assertIn("<kbd>Ctrl</kbd>", files["body"])  # inline HTML allowed in Markdown
+
     def test_text_follows_the_projects_settings(self):
         s = model.merged_settings({"hours_per_pm": 140, "sizing": {"sloc_per_requirement": 75}})
         ui = self.hc.help_payload(s, ("ui",))["ui"]

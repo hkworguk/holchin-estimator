@@ -2,7 +2,7 @@
 
 A software estimation tool with an interactive web UI. It is written in Python (3.9+),
 with a small set of well-supported third-party packages listed in `requirements.txt`
-(currently PyYAML). The UI is plain HTML/CSS/JS with hand-drawn SVG charts and no CDN
+(PyYAML, Jinja2, markdown-it-py). The UI is plain HTML/CSS/JS with hand-drawn SVG charts and no CDN
 downloads, so it works offline.
 
 ```bash
@@ -31,11 +31,14 @@ in the app for a short explanation, or click a **?** to jump to the matching gui
 All help text lives in one file, [holchin/help_content.yaml](holchin/help_content.yaml): every
 tooltip, every help line under a field, every driver description, and the whole user guide.
 Nothing is hard-coded in the app or in `help.html`, which only render what the server supplies.
-Numbers in the text are placeholders resolved against the model when the help is served, such
-as `{{default:hours_per_pm}}`, `{{growth:SRR:new}}`, `{{example:esloc}}` and
-`{{validation:bias}}`. Defaults, growth ranges, the worked example and the validation statistics
-therefore always match what the tool calculates, and tooltips reflect the open project's own
-settings. The placeholder syntax is documented at the top of
+Each text is a [Jinja2](https://jinja.palletsprojects.com) template rendered against the model
+when the help is served, for example `{{ default.hours_per_pm }}`, `{{ growth('SRR', 'new') }}`,
+`{{ example.esloc }}`, `{{ validation.bias }}`, or a `{% for m in setting.maturity %}` loop
+for a table. Defaults, growth ranges, the worked example and the validation statistics therefore
+always match what the tool calculates, and tooltips reflect the open project's own settings.
+Inserted values are HTML-escaped in guide text, and a misspelt name shows as `[[missing: …]]`
+(the tests fail on it). A guide section can be written in Markdown by adding
+`format: markdown`. The template context is documented at the top of
 [holchin/helpcontent.py](holchin/helpcontent.py). The file is re-read when it changes, so you
 can edit the help and just reload the page.
 
@@ -230,7 +233,7 @@ holchin/yamlio.py    YAML load/dump (thin wrapper over PyYAML: safe loader, hous
 holchin/server.py    http.server JSON API + static files
 holchin/validate.py  estimate-vs-actual accuracy report and local calibration
 holchin/help_content.yaml  ALL help text: tooltips, field help, driver descriptions, user guide
-holchin/helpcontent.py     loads it and resolves its placeholders against the model
+holchin/helpcontent.py     loads it and renders its Jinja2 templates against the model (Markdown via markdown-it-py)
 holchin/static/      single-page UI (index.html, app.js, app.css) and guide renderer (help.html)
 examples/sample.yaml worked example
 examples/model_validation_baseline.yaml   155 historical projects with actuals

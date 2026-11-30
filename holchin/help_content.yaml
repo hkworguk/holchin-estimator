@@ -1,18 +1,21 @@
-# Holchin Estimator - single source for ALL help text.
+# Holchin Estimator - single source for ALL help text and tool-tips.
 #
-#   parameters:  for each component field (keyed by parameter key in model.py BASE_PARAMETERS):
-#                help = short line shown under the field; tip = longer text in its (i) tooltip
-#   drivers:     description of each default effort driver, keyed by driver key (used as its tooltip)
+#   parameters:   for each component field (keyed by parameter key in model.py BASE_PARAMETERS):
+#                 help = short line shown under the field; tip = longer text in its (i) tooltip
+#   drivers:      description of each default effort driver, keyed by driver key (used as its tooltip)
 #   driver_kinds: text appended to every effort-multiplier / scale-factor tooltip
-#   ui:          tooltips and snippets for the app (form sections, KPI tiles, charts, settings)
-#   example:     inputs for the guide's worked example; its results are computed by the model
-#   guide:       the user guide (help.html renders it); section ids are link targets
+#   ui:           tooltips and snippets for the app (form sections, KPI tiles, charts, settings)
+#   example:      inputs for the guide's worked example; its results are computed by the model
+#   guide:        the user guide (help.html renders it); section ids are link targets
 #
 # Tooltips are plain text (newlines allowed). Guide 'body' / 'lede' and ui 'html' are HTML.
-# Numbers should come from placeholders so they always match the model - see holchin/helpcontent.py:
-#   {{setting:path}} {{default:path}} {{setting:path|pct}} {{growth:SRR:new}} {{growth_table}}
-#   {{example:key}} {{validation:key}} {{model:CONSTANT}} {{spread:low}} {{schedule_doubling}}
-#   {{hours_per_year:default}} {{kpi_table}}
+# Text is a Jinja2 template (https://jinja.palletsprojects.com), rendered against the model when the help
+# is served, so numbers always match what the tool calculates - see holchin/helpcontent.py:
+#   {{ setting.hours_per_pm }}  {{ default.effort.A }}  {{ setting.adaptation_weights.design | pct }}
+#   {{ growth('SRR', 'new') }}  {{ example.esloc }}  {{ validation.bias }}  {{ model.GROWTH_MIN_CORRELATION }}
+#   {{ spread.low }}  {{ schedule_doubling }}  {{ kpi_tips }}, and loops: {% for m in setting.maturity %}...{% endfor %}
+# Numbers are formatted automatically (85,000 / 0.4 / 1.1). In HTML text, inserted values are HTML-escaped.
+# A guide section with 'format: markdown' is written in Markdown (tables and inline HTML allowed) instead of HTML.
 # This file is re-read when it changes: edit it and reload the page.
 
 parameters:
@@ -24,7 +27,7 @@ parameters:
     help: "Selects the code-growth range applied to new and adapted code."
     tip: |-
       The last programme milestone actually completed. Estimates made early nearly always grow as detail emerges (Barry Holchin's code-growth finding), so the model grows new and adapted size by a three-point percentage that narrows as the programme matures.
-      In this project, new code at SRR grows {{growth:SRR:new}} (low / likely / high); at CDR {{growth:CDR:new}}.
+      In this project, new code at SRR grows {{ growth('SRR', 'new') }} (low / likely / high); at CDR {{ growth('CDR', 'new') }}.
       Use 'Delivered' for actual, final sizes (no growth). The built-in ranges are illustrative: calibrate them in Settings > Holchin growth.
   size_basis:
     help: "Which measure drives ESLOC. Other bases are still shown as cross-checks."
@@ -45,11 +48,11 @@ parameters:
   existing_requirements:
     tip: |-
       Requirements carried forward from the existing system. Only used together with 'Requirements modified' when the sizing basis uses requirements.
-      Example: 400 existing requirements with 20% modified count as 80 requirements, at {{setting:sizing.sloc_per_requirement}} SLOC each.
+      Example: 400 existing requirements with 20% modified count as 80 requirements, at {{ setting.sizing.sloc_per_requirement }} SLOC each.
   existing_use_cases:
     tip: |-
       Use cases carried forward from the existing system. Only used together with 'Use cases modified' when the sizing basis uses use cases.
-      Example: 30 existing use cases with 10% modified count as 3 use cases, at {{setting:sizing.sloc_per_use_case}} SLOC each.
+      Example: 30 existing use cases with 10% modified count as 3 use cases, at {{ setting.sizing.sloc_per_use_case }} SLOC each.
   percent_requirements_modified:
     tip: |-
       Share of the existing requirements that are new, changed or need re-verification. Drives requirements-based size only.
@@ -60,19 +63,19 @@ parameters:
   percent_design_modified:
     help: "% of the existing design that must change."
     tip: |-
-      DM: share of the existing design (architecture, interfaces, detailed design) that must be redesigned. Weighted {{setting:adaptation_weights.design|pct}} in the adaptation factor.
+      DM: share of the existing design (architecture, interfaces, detailed design) that must be redesigned. Weighted {{ setting.adaptation_weights.design | pct }} in the adaptation factor.
       Rules of thumb: 0% pure reuse; 10-20% minor enhancement; 30-50% significant rework; above 50% consider treating the code as new.
-      Adapted ESLOC = existing SLOC x ({{setting:adaptation_weights.design}} DM + {{setting:adaptation_weights.code}} CM + {{setting:adaptation_weights.integration}} IM).
+      Adapted ESLOC = existing SLOC x ({{ setting.adaptation_weights.design }} DM + {{ setting.adaptation_weights.code }} CM + {{ setting.adaptation_weights.integration }} IM).
   percent_code_modified:
     help: "% of the existing code that must change."
     tip: |-
-      CM: share of the existing code that will be changed (modified or rewritten lines / total lines). Weighted {{setting:adaptation_weights.code|pct}} in the adaptation factor.
+      CM: share of the existing code that will be changed (modified or rewritten lines / total lines). Weighted {{ setting.adaptation_weights.code | pct }} in the adaptation factor.
       Rules of thumb: 5-10% bug-fix release; 10-30% re-host or enhancement; 50%+ major rewrite.
       CM is usually no more than DM: code changes follow design changes.
   percent_integration:
     help: "% of the integration and test effort of new code needed to integrate the existing code."
     tip: |-
-      IM: integration and test effort for the existing code, as a % of what integrating and testing the same amount of new code would take. Weighted {{setting:adaptation_weights.integration|pct}} in the adaptation factor.
+      IM: integration and test effort for the existing code, as a % of what integrating and testing the same amount of new code would take. Weighted {{ setting.adaptation_weights.integration | pct }} in the adaptation factor.
       Often the largest of the three: even unchanged code must be regression tested. 100% means testing all of it as if it were new.
       Rules of thumb: 10-30% with strong automated regression tests; 50-100% if testing is manual.
   new_sloc:
@@ -81,21 +84,21 @@ parameters:
       - Low: optimistic but plausible (about a 1-in-10 chance of being smaller).
       - Most likely: your single best guess.
       - High: pessimistic but plausible (about a 1-in-10 chance of being bigger).
-      Don't add growth yourself - programme maturity adds Holchin growth on top. 'spread' fills low/high as {{spread:low}} / {{spread:high}} of most likely; size ranges are usually skewed high.
+      Don't add growth yourself - programme maturity adds Holchin growth on top. 'spread' fills low/high as {{ spread.low }} / {{ spread.high }} of most likely; size ranges are usually skewed high.
   new_requirements:
     tip: |-
-      New requirements (e.g. 'shall' statements) this component must meet, as a range. Converted to size at {{setting:sizing.sloc_per_requirement}} SLOC per requirement (Settings) when the sizing basis uses requirements; otherwise shown as a cross-check.
+      New requirements (e.g. 'shall' statements) this component must meet, as a range. Converted to size at {{ setting.sizing.sloc_per_requirement }} SLOC per requirement (Settings) when the sizing basis uses requirements; otherwise shown as a cross-check.
   new_use_cases:
     tip: |-
-      New use cases this component must support, as a range. Converted to size at {{setting:sizing.sloc_per_use_case}} SLOC per use case (Settings) when the sizing basis uses use cases; otherwise shown as a cross-check.
+      New use cases this component must support, as a range. Converted to size at {{ setting.sizing.sloc_per_use_case }} SLOC per use case (Settings) when the sizing basis uses use cases; otherwise shown as a cross-check.
   sloc_per_requirement:
     help: "Leave blank to use the project setting."
     tip: |-
-      Overrides the project's rate ({{setting:sizing.sloc_per_requirement}} SLOC per requirement) for this component only. Derive it from completed work: delivered SLOC / number of requirements. Requirement granularity varies a lot between teams, so local data beats any default.
+      Overrides the project's rate ({{ setting.sizing.sloc_per_requirement }} SLOC per requirement) for this component only. Derive it from completed work: delivered SLOC / number of requirements. Requirement granularity varies a lot between teams, so local data beats any default.
   sloc_per_use_case:
     help: "Leave blank to use the project setting."
     tip: |-
-      Overrides the project's rate ({{setting:sizing.sloc_per_use_case}} SLOC per use case) for this component only. Derive it from completed work: delivered SLOC / number of use cases.
+      Overrides the project's rate ({{ setting.sizing.sloc_per_use_case }} SLOC per use case) for this component only. Derive it from completed work: delivered SLOC / number of use cases.
   extra_effort_factor:
     help: "Free multiplier for anything not covered by the drivers above."
     tip: |-
@@ -107,7 +110,7 @@ parameters:
     tip: |-
       Add one row per standard (DO-178C, ECSS-Q-ST-80C, IEC 61508, ISO 26262, or any defined in Settings) and pick its level, e.g. DO-178C Level B. Supplements such as DO-331 (model-based) add their own uplift.
       Each level multiplies effort by a three-point factor, so higher levels also widen the range. Standards replace the generic 'Required reliability' driver so safety isn't counted twice.
-      With several standards, the largest factor counts in full and each other adds {{setting:standards_overlap|pct}} of its uplift, because they share most activities.
+      With several standards, the largest factor counts in full and each other adds {{ setting.standards_overlap | pct }} of its uplift, because they share most activities.
       The default factors are indicative or uncalibrated - see the user guide and calibrate them from your own projects.
   direct_effort_pm:
     help: "Effort entered directly, in person-months. Used only when the sizing basis is 'Direct effort'."
@@ -186,16 +189,16 @@ ui:
   kpi:
     Effort P50:
       tip: |-
-        Median effort in person-months ({{setting:hours_per_pm}} h each): a 50% chance the work takes this or less. Use it for planning the most likely outcome, not for commitments.
+        Median effort in person-months ({{ setting.hours_per_pm }} h each): a 50% chance the work takes this or less. Use it for planning the most likely outcome, not for commitments.
     Effort P80:
       tip: |-
         80% confidence effort: only a 1-in-5 chance of overrunning it. A common basis for budgets and bids.
     Cost P80:
       tip: |-
-        P80 effort x {{setting:hours_per_pm}} hours per person-month x labour rate ({{setting:currency}}{{setting:labour_rate_per_hour}} per hour).
+        P80 effort x {{ setting.hours_per_pm }} hours per person-month x labour rate ({{ setting.currency }}{{ setting.labour_rate_per_hour }} per hour).
     Schedule P50:
       tip: |-
-        Median calendar duration, from effort: {{setting:schedule.C}} x PM^{{setting:schedule.D}}. For a group it is computed from the group's total effort, not by adding children.
+        Median calendar duration, from effort: {{ setting.schedule.C }} x PM^{{ setting.schedule.D }}. For a group it is computed from the group's total effort, not by adding children.
     Size (likely):
       tip: |-
         Most-likely equivalent SLOC (ESLOC): new code + adapted existing code + Holchin growth, using the most-likely inputs. The MC figures show the simulated spread.
@@ -245,32 +248,32 @@ ui:
     hours_per_pm:
       anchor: settings-hours
       tip: |-
-        Hours in a person-month. The default {{default:hours_per_pm}} is the COCOMO convention (about 19 days x 8 h; Boehm 1981). Work out your own as productive hours per person per year / 12 - see 'Hours per person-month' in the user guide. Affects hours and cost only.
+        Hours in a person-month. The default {{ default.hours_per_pm }} is the COCOMO convention (about 19 days x 8 h; Boehm 1981). Work out your own as productive hours per person per year / 12 - see 'Hours per person-month' in the user guide. Affects hours and cost only.
     effort.A:
       tip: |-
         Productivity constant in PM = A x KESLOC^B x multipliers. Calibrate from completed projects (python -m holchin.validate reports a fitted A).
     effort.B:
       tip: |-
-        Size exponent. Above 1 = diseconomy of scale (bigger projects are less productive per line). Default {{default:effort.B}}, the COCOMO II nominal value.
+        Size exponent. Above 1 = diseconomy of scale (bigger projects are less productive per line). Default {{ default.effort.B }}, the COCOMO II nominal value.
     schedule.C:
       tip: Schedule constant in months = C x PM^D.
     schedule.D:
       tip: |-
-        Schedule exponent. At the current value, doubling effort adds about {{schedule_doubling}} to the schedule.
+        Schedule exponent. At the current value, doubling effort adds about {{ schedule_doubling }} to the schedule.
     adaptation_weights.design:
       tip: |-
-        Weight of design modified (DM) in the adaptation factor. Default {{default:adaptation_weights.design}}. The three weights normally sum to 1.
+        Weight of design modified (DM) in the adaptation factor. Default {{ default.adaptation_weights.design }}. The three weights normally sum to 1.
     adaptation_weights.code:
-      tip: Weight of code modified (CM). Default {{default:adaptation_weights.code}}.
+      tip: Weight of code modified (CM). Default {{ default.adaptation_weights.code }}.
     adaptation_weights.integration:
-      tip: Weight of integration & test modified (IM). Default {{default:adaptation_weights.integration}}.
+      tip: Weight of integration & test modified (IM). Default {{ default.adaptation_weights.integration }}.
     sizing.sloc_per_requirement:
       tip: |-
         Average delivered SLOC per requirement, used by the requirements sizing basis. Derive it from your own completed projects.
     standards_overlap:
       anchor: standards-combining
       tip: |-
-        When a component has several standards, the largest factor counts in full and each other standard adds this share of its uplift (0 = ignore the others, 1 = multiply them all). They share most activities, so the default is {{default:standards_overlap}}.
+        When a component has several standards, the largest factor counts in full and each other standard adds this share of its uplift (0 = ignore the others, 1 = multiply them all). They share most activities, so the default is {{ default.standards_overlap }}.
     activities:
       anchor: standards-activities
       tip: |-
@@ -287,12 +290,12 @@ ui:
       tip: Average delivered SLOC per use case, used by the use-case sizing basis.
     monte_carlo.iterations:
       tip: |-
-        Number of simulated outcomes. The default {{default:monte_carlo.iterations}} is plenty; more is smoother but slower.
+        Number of simulated outcomes. The default {{ default.monte_carlo.iterations }} is plenty; more is smoother but slower.
     monte_carlo.seed:
       tip: Fixes the random numbers so results are repeatable. Change it to check results are stable.
     monte_carlo.correlation:
       tip: |-
-        How much components tend to overrun together (0-1). 0 = independent, so overruns cancel out and group ranges look narrow. 0.3-0.5 is realistic for one programme; growth always uses at least {{model:GROWTH_MIN_CORRELATION}}.
+        How much components tend to overrun together (0-1). 0 = independent, so overruns cancel out and group ranges look narrow. 0.3-0.5 is realistic for one programme; growth always uses at least {{ model.GROWTH_MIN_CORRELATION }}.
     maturity:
       anchor: holchin-growth
       tip: |-
@@ -311,7 +314,7 @@ ui:
       html: |-
         Hover the <b>i</b> icons for what each setting does. For how to calibrate them, see the <a href="help.html#settings" target="_blank" rel="noopener">settings and calibration guide</a>.
     spread_button:
-      tip: Fill low / high from most likely ({{spread:low}} / {{spread:high}})
+      tip: Fill low / high from most likely ({{ spread.low }} / {{ spread.high }})
 
 example:
   name: Planner core
@@ -427,7 +430,7 @@ guide:
             <p>Only shown once Existing SLOC is entered. The fields follow the lifecycle: requirements, use cases, design, code, then
             integration and test. Each is a percentage range.</p>
             <p>Existing code doesn't count at full size. Only the work needed to adapt it counts, through the <b>adaptation factor</b>:</p>
-            <pre>Adapted ESLOC = Existing SLOC × ({{setting:adaptation_weights.design}} × DM + {{setting:adaptation_weights.code}} × CM + {{setting:adaptation_weights.integration}} × IM)</pre>
+            <pre>Adapted ESLOC = Existing SLOC × ({{ setting.adaptation_weights.design }} × DM + {{ setting.adaptation_weights.code }} × CM + {{ setting.adaptation_weights.integration }} × IM)</pre>
             <table>
               <thead><tr><th>Field</th><th>Meaning</th><th>Typical values</th></tr></thead>
               <tbody>
@@ -450,7 +453,7 @@ guide:
           title: Sizing overrides
           body: |
             <p><b>SLOC per requirement</b> and <b>SLOC per use case</b> override the project-wide rates (currently
-            {{setting:sizing.sloc_per_requirement}} and {{setting:sizing.sloc_per_use_case}}) for this component only.
+            {{ setting.sizing.sloc_per_requirement }} and {{ setting.sizing.sloc_per_use_case }}) for this component only.
             Leave them blank to use the project setting. The right rate depends heavily on how a team writes requirements, so
             base it on your own completed work: delivered SLOC ÷ number of requirements.</p>
         - id: form-drivers
@@ -491,27 +494,27 @@ guide:
         - id: worked-example
           title: Worked example
           body: |
-            <p>"{{example:name}}": {{example:description}} Figures below use the built-in default settings and are calculated by the model.</p>
+            <p>"{{ example.name }}": {{ example.description }} Figures below use the built-in default settings and are calculated by the model.</p>
             <table>
               <thead><tr><th>Input (most likely)</th><th>Value</th></tr></thead>
               <tbody>
-                <tr><td>Existing SLOC</td><td class="num">{{example:existing_sloc}}</td></tr>
-                <tr><td>DM / CM / IM</td><td class="num">{{example:dm}}% / {{example:cm}}% / {{example:im}}%</td></tr>
-                <tr><td>New SLOC</td><td class="num">{{example:new_sloc}}</td></tr>
-                <tr><td>Maturity</td><td class="num">{{example:maturity}} (growth {{example:growth_new}}% new, {{example:growth_reused}}% adapted)</td></tr>
-                <tr><td>Language / complexity</td><td class="num">{{example:language}} ×{{example:factor_language}}; complexity {{example:complexity}} ×{{example:factor_product_complexity}}</td></tr>
+                <tr><td>Existing SLOC</td><td class="num">{{ example.existing_sloc }}</td></tr>
+                <tr><td>DM / CM / IM</td><td class="num">{{ example.dm }}% / {{ example.cm }}% / {{ example.im }}%</td></tr>
+                <tr><td>New SLOC</td><td class="num">{{ example.new_sloc }}</td></tr>
+                <tr><td>Maturity</td><td class="num">{{ example.maturity }} (growth {{ example.growth_new }}% new, {{ example.growth_reused }}% adapted)</td></tr>
+                <tr><td>Language / complexity</td><td class="num">{{ example.language }} ×{{ example.factor_language }}; complexity {{ example.complexity }} ×{{ example.factor_product_complexity }}</td></tr>
               </tbody>
             </table>
             <ol>
-              <li>Adaptation factor = {{default:adaptation_weights.design}}×{{example:dm}}% + {{default:adaptation_weights.code}}×{{example:cm}}% + {{default:adaptation_weights.integration}}×{{example:im}}% = <b>{{example:aaf_pct}}%</b>,
-                so adapted size = {{example:existing_sloc}} × {{example:aaf_pct}}% = <b>{{example:adapted}}</b> ESLOC.</li>
-              <li>Growth = {{example:new_sloc}} × {{example:growth_new}}% + {{example:adapted}} × {{example:growth_reused}}% = <b>{{example:growth}}</b> ESLOC.</li>
-              <li>Total = {{example:new_sloc}} + {{example:adapted}} + {{example:growth}} = <b>{{example:esloc}} ESLOC</b>.</li>
-              <li>Effort = {{example:A}} × {{example:kesloc}}<sup>{{example:B}}</sup> × {{example:em}} ≈ <b>{{example:pm_likely}} person-months</b> (most likely).</li>
+              <li>Adaptation factor = {{ default.adaptation_weights.design }}×{{ example.dm }}% + {{ default.adaptation_weights.code }}×{{ example.cm }}% + {{ default.adaptation_weights.integration }}×{{ example.im }}% = <b>{{ example.aaf_pct }}%</b>,
+                so adapted size = {{ example.existing_sloc }} × {{ example.aaf_pct }}% = <b>{{ example.adapted }}</b> ESLOC.</li>
+              <li>Growth = {{ example.new_sloc }} × {{ example.growth_new }}% + {{ example.adapted }} × {{ example.growth_reused }}% = <b>{{ example.growth }}</b> ESLOC.</li>
+              <li>Total = {{ example.new_sloc }} + {{ example.adapted }} + {{ example.growth }} = <b>{{ example.esloc }} ESLOC</b>.</li>
+              <li>Effort = {{ example.A }} × {{ example.kesloc }}<sup>{{ example.B }}</sup> × {{ example.em }} ≈ <b>{{ example.pm_likely }} person-months</b> (most likely).</li>
             </ol>
-            <p>With every input at its low value it's {{example:pm_low}} PM, and at its high value {{example:pm_high}} PM. The PERT mean is
-            {{example:pm_pert}} PM. The simulation then shows how likely each value in that span is: here the P50 is about {{example:p50}} PM
-            and the P80 about {{example:p80}} PM.</p>
+            <p>With every input at its low value it's {{ example.pm_low }} PM, and at its high value {{ example.pm_high }} PM. The PERT mean is
+            {{ example.pm_pert }} PM. The simulation then shows how likely each value in that span is: here the P50 is about {{ example.p50 }} PM
+            and the P80 about {{ example.p80 }} PM.</p>
 
     - id: three-point
       title: Three-point estimates
@@ -527,7 +530,7 @@ guide:
         </table>
         <ul>
           <li><b>Ranges are usually skewed high.</b> Things rarely turn out much smaller than expected, but they often turn out much
-            bigger. The <b>spread</b> button fills low and high as {{spread:low}} and {{spread:high}} of the most likely value: a reasonable
+            bigger. The <b>spread</b> button fills low and high as {{ spread.low }} and {{ spread.high }} of the most likely value: a reasonable
             starting point to adjust.</li>
           <li><b>Low ≤ most likely ≤ high.</b> Fields turn red if not.</li>
           <li><b>Don't make every range narrow.</b> A range that's too narrow gives false confidence. If you really don't know, show it.</li>
@@ -539,7 +542,7 @@ guide:
     - id: results
       title: Reading the results
       body: |
-        <p>The results come from a <b>Monte Carlo simulation</b>. The model is run thousands of times ({{setting:monte_carlo.iterations}} in this project),
+        <p>The results come from a <b>Monte Carlo simulation</b>. The model is run thousands of times ({{ setting.monte_carlo.iterations }} in this project),
         each time picking values from your ranges. The spread of outcomes is your uncertainty. A <b>P-value</b> is a confidence level:
         <b>P80 = 80% of the simulated outcomes were at or below this value</b>.</p>
       sections:
@@ -548,7 +551,7 @@ guide:
           body: |
             <table>
               <thead><tr><th>Tile</th><th>What it means</th></tr></thead>
-              <tbody>{{kpi_table}}</tbody>
+              <tbody>{% for label, tip in kpi_tips.items() %}<tr><td>{{ label }}</td><td>{{ tip }}</td></tr>{% endfor %}</tbody>
             </table>
             <div class="callout"><b>Which number should I use?</b> Plan the work against P50. Commit (budget, bid, promise) at P70–P90 depending on
             how much an overrun would cost you. Never commit to the "most likely" point estimate: by construction, you'll overrun it more than half the time.</div>
@@ -583,8 +586,8 @@ guide:
           title: Confidence (S-curve)
           body: |
             <p>The same data shown cumulatively. <b>Read across</b> from a confidence level to find the value, or <b>read up</b> from a value
-            to find its confidence. For the <a href="#worked-example">worked example</a>: "for 80% confidence we need {{example:p80}} PM", and
-            "a {{example:p50}} PM budget gives only 50% confidence". Hover to read any point. A steep curve means little uncertainty;
+            to find its confidence. For the <a href="#worked-example">worked example</a>: "for 80% confidence we need {{ example.p80 }} PM", and
+            "a {{ example.p50 }} PM budget gives only 50% confidence". Hover to read any point. A steep curve means little uncertainty;
             a long, flat curve means a lot.</p>
         - id: read-composition
           title: Size composition
@@ -625,16 +628,16 @@ guide:
         <p>A group adds up its components <b>simulation run by simulation run</b>, then works out percentiles of the total. As a result,
         <b>a group's P80 is less than the sum of its children's P80s</b>: it's unlikely that every component overruns at once.
         Schedule for a group is calculated from the group's total effort, not by adding the children's schedules.</p>
-        <p>How much components overrun together is set by <b>correlation</b> (Settings → Monte Carlo; {{setting:monte_carlo.correlation}} in this
+        <p>How much components overrun together is set by <b>correlation</b> (Settings → Monte Carlo; {{ setting.monte_carlo.correlation }} in this
         project). At 0 they're independent and overruns largely cancel out, so group ranges look narrow. In reality components share causes
         (the same requirements churn, the same team, the same immature platform), so 0.3–0.5 is more realistic. Growth always uses at least
-        {{model:GROWTH_MIN_CORRELATION}}, because it's a programme-wide effect.</p>
+        {{ model.GROWTH_MIN_CORRELATION }}, because it's a programme-wide effect.</p>
 
     - id: standards
       title: Safety & certification standards
       body: |
         <p>Safety standards change an estimate a lot more than the generic COCOMO reliability driver suggests (at most
-        ×{{default:multipliers.reliability.options.Very High}}). The extra effort is mostly <b>not more code</b>: it's verification
+        ×{{ default.multipliers.reliability.options['Very High'] }}). The extra effort is mostly <b>not more code</b>: it's verification
         (requirements-based testing and structural coverage), reviews and analyses, traceability, independence of verification,
         configuration management and quality assurance, and certification artefacts and liaison. The model applies each level as a
         calibratable effort multiplier, then shows <a href="#standards-activities">where that extra effort goes</a> by lifecycle
@@ -672,7 +675,20 @@ guide:
             ECSS-Q-ST-80C, IEC 61508 and ISO 26262 are <b>uncalibrated placeholders</b>, set by analogous severity to DO-178C.</p>
             <div class="tbl-wrap"><table>
               <thead><tr><th>Standard</th><th>Level / supplement</th><th>Effort multiplier</th><th>Schedule</th><th>Verification h / req</th></tr></thead>
-              <tbody>{{standards_table}}</tbody>
+              <tbody>
+              {%- for std in setting.standards.values() %}
+              {%- set levels = std.levels.values() | list %}
+              {%- set sups = (std.get('supplements') or {}).values() | list %}
+              {%- for lvl in levels + sups %}
+              <tr>{% if loop.first %}<td rowspan="{{ levels | length + sups | length }}"><b>{{ std.name }}</b>
+                <div class="muted">{{ std.get('scope', '') }}</div><div class="muted" style="font-size:12px">{{ std.get('source', '') }}</div></td>{% endif %}
+                <td>{% if loop.index > levels | length %}+ {% endif %}{{ lvl.label }}</td>
+                <td class="num">×{{ lvl.effort.low }} / ×{{ lvl.effort.likely }} / ×{{ lvl.effort.high }}</td>
+                <td class="num">{% if lvl.schedule is defined %}×{{ lvl.schedule }}{% endif %}</td>
+                <td class="num">{{ lvl.get('verification_hours_per_requirement', '') }}</td></tr>
+              {%- endfor %}
+              {%- endfor %}
+              </tbody>
             </table></div>
         - id: standards-combining
           title: Components under several standards
@@ -680,9 +696,9 @@ guide:
             <p>A component can list any number of standards: for example DO-178C plus a supplement, or a system that must meet both
             an aerospace and a generic functional-safety standard. Standards share most of their activities, so multiplying them all
             would double count. Instead the <b>largest factor counts in full and each other standard adds
-            {{setting:standards_overlap|pct}} of its uplift</b>:</p>
-            <pre>combined = largest × Π others (1 + overlap × (factor − 1))      overlap = {{setting:standards_overlap}}</pre>
-            <p>For example, DO-178C B (×1.70) with IEC 61508 SIL 2 (×1.55) gives 1.70 × (1 + {{setting:standards_overlap}} × 0.55).
+            {{ setting.standards_overlap | pct }} of its uplift</b>:</p>
+            <pre>combined = largest × Π others (1 + overlap × (factor − 1))      overlap = {{ setting.standards_overlap }}</pre>
+            <p>For example, DO-178C B (×1.70) with IEC 61508 SIL 2 (×1.55) gives 1.70 × (1 + {{ setting.standards_overlap }} × 0.55).
             Change the overlap in Settings → Standards.</p>
         - id: standards-activities
           title: Where the extra effort goes
@@ -694,7 +710,7 @@ guide:
             component or any group.</p>
             <div class="tbl-wrap"><table>
               <thead><tr><th>Activity</th><th>Share of baseline effort</th><th>Uplift weight</th></tr></thead>
-              <tbody>{{activities_table}}</tbody>
+              <tbody>{% set total = setting.activities | sum(attribute='share') or 1 %}{% for a in setting.activities %}<tr><td>{{ a.name }}</td><td class="num">{{ (a.share / total * 100) | round(1) }}%</td><td class="num">{{ a.uplift_weight }}</td></tr>{% endfor %}</tbody>
             </table></div>
             <p>Edit these in Settings → Activities. A level can instead give its own per-activity uplifts under
             <code>settings.standards.&lt;standard&gt;.levels.&lt;level&gt;.activities</code> (for example
@@ -708,7 +724,7 @@ guide:
             <p>Verification effort under a standard scales with the number of requirements to verify, not just with code size. Each level
             sets a minimum number of <b>verification hours per requirement</b> (see the table above). For a component with a standard, the
             verification activity is at least (new requirements + modified existing requirements) × hours per requirement ÷
-            {{setting:hours_per_pm}} h per person-month. If that's more than the share-based figure, it replaces it and the total rises.
+            {{ setting.hours_per_pm }} h per person-month. If that's more than the share-based figure, it replaces it and the total rises.
             The activity chart says when the floor applies.</p>
             <p>It mostly matters for requirement-heavy, code-light components. Enter requirement counts even when sizing by SLOC so the
             floor can apply.</p>
@@ -726,7 +742,7 @@ guide:
             Code / Integration modified percentages; your own values still apply if they're higher.</p>
             <div class="tbl-wrap"><table>
               <thead><tr><th>Evidence</th><th>Minimum DM</th><th>Minimum CM</th><th>Minimum IM</th></tr></thead>
-              <tbody>{{credit_table}}</tbody>
+              <tbody>{% for c in setting.certification_credit %}<tr><td>{{ c.name }}</td><td class="num">{{ c.min_dm }}%</td><td class="num">{{ c.min_cm }}%</td><td class="num">{{ c.min_im }}%</td></tr>{% endfor %}</tbody>
             </table></div>
             <p class="muted">Placeholders: edit <code>settings.certification_credit</code> in Settings → YAML.</p>
         - id: standards-overheads
@@ -758,7 +774,7 @@ guide:
         The estimator adds growth to new and adapted size according to the component's programme maturity, as a range. This project's values:</p>
         <div class="tbl-wrap"><table>
           <thead><tr><th>Maturity</th><th>New code growth (low / likely / high)</th><th>Adapted code growth</th></tr></thead>
-          <tbody>{{growth_table}}</tbody>
+          <tbody>{% for m in setting.maturity %}<tr><td>{{ m.name }}</td><td class="num">{{ growth(m.name, 'new') }}</td><td class="num">{{ growth(m.name, 'reused') }}</td></tr>{% endfor %}</tbody>
         </table></div>
         <div class="callout warn-c">The <b>built-in defaults are illustrative</b>, not Holchin's published tables or your organisation's
         data. Replace them in Settings → Holchin growth with values from your own history.</div>
@@ -774,19 +790,19 @@ guide:
         <table>
           <thead><tr><th>Setting</th><th>Default</th><th>Notes</th></tr></thead>
           <tbody>
-            <tr><td>A, B</td><td class="num">{{default:effort.A}}, {{default:effort.B}}</td><td>COCOMO II nominal values. B above 1 means bigger projects are less productive per line. Calibrate A (and B) from your own completed projects; see <a href="#validation">validating against actuals</a>.</td></tr>
-            <tr><td>C, D</td><td class="num">{{default:schedule.C}}, {{default:schedule.D}}</td><td>Schedule equation. With this project's D, doubling effort adds about {{schedule_doubling}} to the duration.</td></tr>
-            <tr><td>Hours per PM, rate</td><td class="num">{{default:hours_per_pm}}, {{default:labour_rate_per_hour}}</td><td>Used for hours and cost only. See <a href="#settings-hours">where {{default:hours_per_pm}} comes from and how to work out yours</a>.</td></tr>
-            <tr><td>Adaptation weights</td><td class="num">{{default:adaptation_weights.design}} / {{default:adaptation_weights.code}} / {{default:adaptation_weights.integration}}</td><td>DM / CM / IM weights; they normally sum to 1.</td></tr>
-            <tr><td>SLOC per requirement, per use case</td><td class="num">{{default:sizing.sloc_per_requirement}}, {{default:sizing.sloc_per_use_case}}</td><td>Conversion rates for those sizing bases. These vary a lot between teams, so use your own data.</td></tr>
-            <tr><td>Iterations, seed, correlation</td><td class="num">{{default:monte_carlo.iterations}}, {{default:monte_carlo.seed}}, {{default:monte_carlo.correlation}}</td><td>Simulation size, repeatability, and how much components overrun together.</td></tr>
+            <tr><td>A, B</td><td class="num">{{ default.effort.A }}, {{ default.effort.B }}</td><td>COCOMO II nominal values. B above 1 means bigger projects are less productive per line. Calibrate A (and B) from your own completed projects; see <a href="#validation">validating against actuals</a>.</td></tr>
+            <tr><td>C, D</td><td class="num">{{ default.schedule.C }}, {{ default.schedule.D }}</td><td>Schedule equation. With this project's D, doubling effort adds about {{ schedule_doubling }} to the duration.</td></tr>
+            <tr><td>Hours per PM, rate</td><td class="num">{{ default.hours_per_pm }}, {{ default.labour_rate_per_hour }}</td><td>Used for hours and cost only. See <a href="#settings-hours">where {{ default.hours_per_pm }} comes from and how to work out yours</a>.</td></tr>
+            <tr><td>Adaptation weights</td><td class="num">{{ default.adaptation_weights.design }} / {{ default.adaptation_weights.code }} / {{ default.adaptation_weights.integration }}</td><td>DM / CM / IM weights; they normally sum to 1.</td></tr>
+            <tr><td>SLOC per requirement, per use case</td><td class="num">{{ default.sizing.sloc_per_requirement }}, {{ default.sizing.sloc_per_use_case }}</td><td>Conversion rates for those sizing bases. These vary a lot between teams, so use your own data.</td></tr>
+            <tr><td>Iterations, seed, correlation</td><td class="num">{{ default.monte_carlo.iterations }}, {{ default.monte_carlo.seed }}, {{ default.monte_carlo.correlation }}</td><td>Simulation size, repeatability, and how much components overrun together.</td></tr>
           </tbody>
         </table>
       sections:
         - id: settings-hours
-          title: "Hours per person-month: where {{default:hours_per_pm}} comes from"
+          title: "Hours per person-month: where {{ default.hours_per_pm }} comes from"
           body: |
-            <p>A <b>person-month (PM)</b> is the unit of effort the model works in. The default of <b>{{default:hours_per_pm}} hours</b> is the
+            <p>A <b>person-month (PM)</b> is the unit of effort the model works in. The default of <b>{{ default.hours_per_pm }} hours</b> is the
             convention of the COCOMO family of models, which this tool's effort equation is based on. It dates from Barry Boehm's
             <i>Software Engineering Economics</i> (1981). It's usually explained as about 19 productive working days of 8 hours: a typical month
             once holidays, leave and sickness are taken out. The public COCOMO81 and NASA93 datasets in the <a href="#validation">validation
@@ -814,12 +830,12 @@ guide:
               </tbody>
             </table>
             <p>The examples are illustrative: use your own contract, leave and absence figures. For comparison, the default
-            {{default:hours_per_pm}} × 12 = {{hours_per_year:default}} hours a year.</p>
+            {{ default.hours_per_pm }} × 12 = {{ default.hours_per_pm * 12 }} hours a year.</p>
             <div class="callout"><b>Better still, measure it.</b> If you have timesheets, divide the hours booked to a completed project by the
             number of person-months staffed on it. For example, 12 people for 18 months who booked 31,320 hours give 31,320 ÷ (12 × 18) =
             <b>145</b> hours per person-month. That captures your real overheads, which a calculation from contracts can't.</div>
             <div class="callout warn-c"><b>Keep the units consistent.</b> Set your figure in <b>Settings → General → Hours per person-month</b>
-            (this project currently uses {{setting:hours_per_pm}}). It's saved in each project file. If you record actuals in hours, convert them to
+            (this project currently uses {{ setting.hours_per_pm }}). It's saved in each project file. If you record actuals in hours, convert them to
             <code>actual_effort_pm</code> using <b>the same</b> figure. Leave the <code>model_validation_baseline.yaml</code> project at 152,
             because its actual efforts were recorded in 152-hour months. Also note that the published COCOMO A and B values produce effort in
             152-hour person-months. If you mean a different length of month, re-calibrate A on your own history
@@ -838,7 +854,7 @@ guide:
       title: Validating against actuals
       body: |
         <p>Estimation isn't an exact science, so check the model against completed work.
-        <code>examples/model_validation_baseline.yaml</code> holds <b>{{validation:n}} completed projects</b> from the public COCOMO81 and NASA93
+        <code>examples/model_validation_baseline.yaml</code> holds <b>{{ validation.n }} completed projects</b> from the public COCOMO81 and NASA93
         datasets, with their actual effort. Open it in the app to compare estimate and actual project by project, or run:</p>
         <pre>python3 -m holchin.validate examples/model_validation_baseline.yaml [--csv results.csv]</pre>
         <table>
@@ -850,23 +866,23 @@ guide:
             <tr><td>Bias</td><td>Typical estimate ÷ actual (geometric mean). Below 1 means the model under-estimates.</td><td>Close to 1</td></tr>
           </tbody>
         </table>
-        <p>On this baseline the uncalibrated COCOMO II settings under-estimate (bias {{validation:bias}}, about {{validation:under_pct}}% low),
-        {{validation:pred25}}% of projects land within 25%, and the median error is {{validation:mdmre}}%. The report also fits a
-        <b>local calibration</b> (here A = {{validation:fitted_A}}, B = {{validation:fitted_B}}) and tests it fairly, predicting each project from
+        <p>On this baseline the uncalibrated COCOMO II settings under-estimate (bias {{ validation.bias }}, about {{ validation.under_pct }}% low),
+        {{ validation.pred25 }}% of projects land within 25%, and the median error is {{ validation.mdmre }}%. The report also fits a
+        <b>local calibration</b> (here A = {{ validation.fitted_A }}, B = {{ validation.fitted_B }}) and tests it fairly, predicting each project from
         all the others. The most useful validation is against <b>your own history</b>: add <code>actual_effort_pm</code> to your completed
         components and run the same command on your file.</p>
 
     - id: files
       title: Files and YAML
+      format: markdown
       body: |
-        <ul>
-          <li><b>Save</b> (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes to the project file the server was started with. <b>Save as…</b> takes a path on the machine running the server.</li>
-          <li><b>Open…</b> takes a path on that machine (and Save writes back to it), or a file uploaded through the browser.</li>
-          <li><b>Download</b> gives you a YAML copy through the browser.</li>
-          <li>The file holds the <code>project</code> details, the <code>settings</code> and the <code>tree</code>. Ranges are written as
-            <code>{low: 1, likely: 2, high: 3}</code>. Unknown fields are kept, and missing fields are filled with defaults, so hand-edited files are fine.</li>
-          <li>All help text (these pages and every tooltip) lives in <code>holchin/help_content.yaml</code>.</li>
-        </ul>
+        - **Save** (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes to the project file the server was started with. **Save as…** takes a path on the machine running the server.
+        - **Open…** takes a path on that machine (and Save writes back to it), or a file uploaded through the browser.
+        - **Download** gives you a YAML copy through the browser.
+        - The file holds the `project` details, the `settings` and the `tree`. Ranges are written as
+          `{low: 1, likely: 2, high: 3}`. Unknown fields are kept, and missing fields are filled with defaults, so hand-edited files are fine.
+        - All help text (these pages and every tooltip) lives in `holchin/help_content.yaml`. Each text is a Jinja2 template, and a
+          guide section can be written in Markdown, like this one, by adding `format: markdown`.
 
     - id: shortcuts
       title: Keyboard shortcuts
@@ -902,9 +918,9 @@ guide:
         <dl class="gloss">
           <dt>SLOC / KSLOC</dt><dd>Source lines of code / thousands of them. Use one counting convention consistently.</dd>
           <dt>ESLOC / KESLOC</dt><dd>Equivalent SLOC: new code plus the adapted share of existing code plus growth, expressed as if it were all new.</dd>
-          <dt>AAF</dt><dd>Adaptation adjustment factor: {{setting:adaptation_weights.design}} DM + {{setting:adaptation_weights.code}} CM + {{setting:adaptation_weights.integration}} IM, the share of existing code that counts towards size.</dd>
+          <dt>AAF</dt><dd>Adaptation adjustment factor: {{ setting.adaptation_weights.design }} DM + {{ setting.adaptation_weights.code }} CM + {{ setting.adaptation_weights.integration }} IM, the share of existing code that counts towards size.</dd>
           <dt>DM / CM / IM</dt><dd>Design modified, code modified, and integration & test modified, as percentages.</dd>
-          <dt>PM</dt><dd>Person-month: {{default:hours_per_pm}} hours of work by default (the COCOMO convention), including management. See
+          <dt>PM</dt><dd>Person-month: {{ default.hours_per_pm }} hours of work by default (the COCOMO convention), including management. See
             <a href="#settings-hours">how to work out your own figure</a>.</dd>
           <dt>EM</dt><dd>Effort multiplier: a cost driver's factor. The product of all of them scales effort.</dd>
           <dt>SF</dt><dd>Scale factor: adds to the size exponent (COCOMO II).</dd>
@@ -938,7 +954,7 @@ guide:
         <h4>Where did the "Modification of existing" fields go?</h4>
         <p>They only appear once Existing SLOC is above 0. Values you entered before are kept, just ignored, until it is.</p>
         <h4>How accurate is this?</h4>
-        <p>On the {{validation:n}}-project <a href="#validation">validation baseline</a>, the uncalibrated model estimated {{validation:pred25}}% of
+        <p>On the {{ validation.n }}-project <a href="#validation">validation baseline</a>, the uncalibrated model estimated {{ validation.pred25 }}% of
         projects within 25% of their actual effort, and tended to under-estimate. Calibrating to your own history improves this, and the
         ranges exist precisely because a single number would be misleading.</p>
         <h4>Can I add my own fields or drivers?</h4>

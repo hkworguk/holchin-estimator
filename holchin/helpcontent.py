@@ -1,43 +1,43 @@
 """Single source for all help text: tooltips, the user guide, and parameter explanations.
 
-Everything lives in ``help_content.yaml`` next to this module. Text may contain
-placeholders that are resolved against the model at runtime, so numbers quoted in the
-help (defaults, growth ranges, worked-example results, validation statistics) always
-match what the tool actually calculates:
+Everything lives in ``help_content.yaml`` next to this module. Each text is a Jinja2 template
+(https://jinja.palletsprojects.com) rendered against the model when the help is served, so
+numbers quoted in the help (defaults, growth ranges, worked-example results, validation
+statistics) always match what the tool calculates. Template context:
 
-    {{setting:hours_per_pm}}            current project's setting (dotted path)
-    {{default:effort.A}}                built-in default (dotted path)
-    {{setting:adaptation_weights.design|pct}}   with a format: pct, int
-    {{growth:SRR:new}}                  growth range for a maturity level: "15% / 40% / 80%"
-    {{growth_table}}                    HTML table rows of the growth ranges
-    {{example:esloc}}                   worked-example result (computed with default settings)
-    {{validation:bias}}                 statistic from examples/model_validation_baseline.yaml
-    {{model:GROWTH_MIN_CORRELATION}}    a model constant
-    {{spread:low}} / {{spread:high}}    the 'spread' button's percentages, e.g. -20% / +50%
-    {{schedule_doubling}}               % schedule increase when effort doubles (2^D - 1)
-    {{hours_per_year:default}}          hours per PM x 12
-    {{kpi_table}}                       HTML table rows built from the KPI tooltips
-    {{standards_table}}                 HTML table rows: every standard, level and effort multiplier
-    {{activities_table}}                HTML table rows: activity shares and uplift weights
-    {{credit_table}}                    HTML table rows: certification credit floors for existing code
+    setting      the open project's merged settings     {{ setting.hours_per_pm }}
+    default      the built-in default settings          {{ default.effort.A }}
+    growth()     a maturity level's growth range        {{ growth('SRR', 'new') }} -> "15% / 40% / 80%"
+    example      worked-example results (default settings, computed by the model)   {{ example.esloc }}
+    validation   statistics on examples/model_validation_baseline.yaml               {{ validation.bias }}
+    model        the model's UPPER_CASE constants       {{ model.GROWTH_MIN_CORRELATION }}
+    spread       the 'spread' button's percentages      {{ spread.low }} -> "-20%"
+    schedule_doubling   % schedule increase when effort doubles (2^D - 1)
+    kpi_tips     {tile label: tooltip} (guide only), for building tables with {% for %} loops
 
-An unresolved placeholder renders as ``[[missing: ...]]`` (and the tests fail on it).
+Filters: ``pct`` (0.4 -> "40%"), plus Jinja's built-ins (round, sum, length, ...). Numbers are
+formatted automatically (85000 -> "85,000", 0.4 -> "0.4"). Guide bodies are HTML and inserted
+values are HTML-escaped; tooltips are plain text. A guide section with ``format: markdown`` is
+written in Markdown (CommonMark + tables, inline HTML allowed) and converted with markdown-it-py.
+
+A template error or an unknown name renders as ``[[missing: ...]]`` (and the tests fail on it).
 The file is re-read automatically when it changes, so help can be edited without a restart.
 """
 
 from __future__ import annotations
 
-import html
-import math
+import functools
 import re
 import threading
 from pathlib import Path
+
+import jinja2
+from markdown_it import MarkdownIt
 
 from . import yamlio
 
 CONTENT_PATH = Path(__file__).with_name("help_content.yaml")
 BASELINE_PATH = Path(__file__).resolve().parents[1] / "examples" / "model_validation_baseline.yaml"
-PLACEHOLDER = re.compile(r"\{\{\s*([a-z_]+)(?::([^}|]*?))?(?:\|([a-z]+))?\s*\}\}")
 
 _lock = threading.Lock()
 _cache: dict = {"mtime": None, "data": None, "example": None, "validation": (None, None)}
@@ -83,14 +83,6 @@ def fmt(v, mode: str | None = None) -> str:
     if mode == "int" or (isinstance(v, (int, float)) and float(v).is_integer() and abs(v) >= 1):
         return f"{round(v):,}"
     return f"{v:g}"
-
-
-def _path(d, dotted):
-    for k in dotted.split("."):
-        if not isinstance(d, dict) or k not in d:
-            return None
-        d = d[k]
-    return d
 
 
 def _growth_range(settings, level, kind):
@@ -165,97 +157,103 @@ def _validation() -> dict:
 
 # --------------------------------------------------------------------------- rendering
 
-def render(text: str, settings: dict, as_html: bool = False) -> str:
-    """Resolve placeholders in ``text`` against ``settings`` (merged project settings)."""
-    if not isinstance(text, str) or "{{" not in text:
-        return text
-    from . import model
+def _finalize(v):
+    """Format every value printed by a template: numbers nicely, text unchanged."""
+    return v if isinstance(v, str) else fmt(v)
 
-    defaults = model.DEFAULT_SETTINGS
-    esc = html.escape if as_html else (lambda x: x)
 
-    def sub(m):
-        name, arg, mode = m.group(1), (m.group(2) or "").strip(), m.group(3)
-        val = None
-        if name == "setting":
-            val = _path(settings, arg)
-        elif name == "default":
-            val = _path(defaults, arg)
-        elif name == "growth":
-            level, _, kind = arg.rpartition(":")
-            val = _growth_range(settings, level, kind)
-        elif name == "growth_table":
-            return "".join(
-                f"<tr><td>{html.escape(m_['name'])}</td><td class=\"num\">{_growth_range(settings, m_['name'], 'new')}</td>"
-                f"<td class=\"num\">{_growth_range(settings, m_['name'], 'reused')}</td></tr>"
-                for m_ in settings.get("maturity", []))
-        elif name == "example":
-            val = _example().get(arg)
-        elif name == "validation":
-            val = _validation().get(arg)
-        elif name == "model":
-            val = getattr(model, arg, None) if arg.isupper() else None
-        elif name == "spread":
-            f = _path(settings, f"spread.{arg}")
-            val = None if f is None else f"{(f - 1) * 100:+g}%".replace("-", "−")
-        elif name == "schedule_doubling":
-            d = _path(settings, "schedule.D")
-            val = None if d is None else f"{round((2 ** d - 1) * 100)}%"
-        elif name == "hours_per_year":
-            h = _path(defaults if arg == "default" else settings, "hours_per_pm")
-            val = None if h is None else h * 12
-        elif name == "standards_table":
-            rows = []
-            for std in (settings.get("standards") or {}).values():
-                levels = list((std.get("levels") or {}).values()) + [
-                    dict(s_, label="+ " + s_.get("label", "")) for s_ in (std.get("supplements") or {}).values()]
-                for i, lvl in enumerate(levels):
-                    e = lvl.get("effort") or {}
-                    rng = " / ".join(f"×{fmt(e.get(k, 1))}" for k in ("low", "likely", "high"))
-                    head = (f"<td rowspan=\"{len(levels)}\"><b>{html.escape(std.get('name', ''))}</b><div class=\"muted\">"
-                            f"{html.escape(std.get('scope', ''))}</div><div class=\"muted\" style=\"font-size:12px\">"
-                            f"{html.escape(std.get('source', ''))}</div></td>") if i == 0 else ""
-                    sched = f"×{fmt(lvl['schedule'])}" if lvl.get("schedule") is not None else ""
-                    hrs = fmt(lvl["verification_hours_per_requirement"]) \
-                        if lvl.get("verification_hours_per_requirement") is not None else ""
-                    rows.append(f"<tr>{head}<td>{html.escape(lvl.get('label', ''))}</td><td class=\"num\">{rng}</td>"
-                                f"<td class=\"num\">{sched}</td><td class=\"num\">{hrs}</td></tr>")
-            return "".join(rows)
-        elif name == "activities_table":
-            acts = settings.get("activities") or []
-            total = sum(float(a.get("share") or 0) for a in acts) or 1
-            return "".join(f"<tr><td>{html.escape(a.get('name', ''))}</td><td class=\"num\">{fmt(round(float(a.get('share') or 0) / total * 100, 1))}%</td>"
-                           f"<td class=\"num\">{fmt(a.get('uplift_weight', 1))}</td></tr>" for a in acts)
-        elif name == "credit_table":
-            return "".join(f"<tr><td>{html.escape(c.get('name', ''))}</td><td class=\"num\">{fmt(c.get('min_dm', 0))}%</td>"
-                           f"<td class=\"num\">{fmt(c.get('min_cm', 0))}%</td><td class=\"num\">{fmt(c.get('min_im', 0))}%</td></tr>"
-                           for c in settings.get("certification_credit") or [])
-        elif name == "kpi_table":
-            kpi = ((content().get("ui") or {}).get("kpi") or {})
-            return "".join(f"<tr><td>{html.escape(k)}</td><td>{html.escape(render(v.get('tip', ''), settings))}</td></tr>"
-                           for k, v in kpi.items())
+def _pct(v) -> str:
+    return fmt(v, "pct")
+
+
+def _environment(as_html: bool) -> jinja2.Environment:
+    env = jinja2.Environment(autoescape=as_html, undefined=jinja2.StrictUndefined, finalize=_finalize,
+                             keep_trailing_newline=True)
+    env.filters["pct"] = _pct
+    return env
+
+
+_ENVS = {False: _environment(False), True: _environment(True)}
+_MD = MarkdownIt("commonmark", {"html": True}).enable("table")
+
+
+@functools.lru_cache(maxsize=4096)
+def _template(source: str, as_html: bool) -> jinja2.Template:
+    return _ENVS[as_html].from_string(source)
+
+
+class _Lazy:
+    """Mapping computed on first use (the worked example and validation stats are not free)."""
+
+    def __init__(self, fn):
+        self._fn = fn
+
+    def __getitem__(self, key):
+        return self._fn()[key]
+
+    def __getattr__(self, key):
+        try:
+            return self._fn()[key]
+        except KeyError:
+            raise AttributeError(key) from None
+
+
+def context(settings: dict, **extra) -> dict:
+    """Template context for the given (merged) project settings."""
+    from . import model  # local import: model imports this module
+
+    def growth(level, kind):
+        val = _growth_range(settings, level, kind)
         if val is None:
-            return f"[[missing: {m.group(0)[2:-2].strip()}]]"
-        return esc(fmt(val, mode))
+            raise jinja2.UndefinedError(f"no maturity level {level!r} in the settings")
+        return val
 
-    return PLACEHOLDER.sub(sub, text)
+    spread = settings.get("spread") or {}
+    d = (settings.get("schedule") or {}).get("D")
+    return {
+        "setting": settings, "default": model.DEFAULT_SETTINGS, "growth": growth,
+        "example": _Lazy(_example), "validation": _Lazy(_validation),
+        "model": {k: getattr(model, k) for k in dir(model) if k.isupper() and not k.startswith("_")},
+        "spread": {k: f"{(f - 1) * 100:+g}%".replace("-", "−") for k, f in spread.items()},
+        "schedule_doubling": f"{round((2 ** d - 1) * 100)}%" if d is not None else "n/a",
+        **extra,
+    }
 
 
-def _resolve(obj, settings, as_html):
+def render(text: str, settings: dict, as_html: bool = False, ctx: dict | None = None) -> str:
+    """Render one help text (a Jinja2 template) for the given settings."""
+    if not isinstance(text, str) or ("{{" not in text and "{%" not in text):
+        return text
+    try:
+        return _template(text, as_html).render(ctx if ctx is not None else context(settings))
+    except Exception as e:  # noqa: BLE001 - shown in the help (and caught by the tests), never a crash
+        return f"[[missing: {type(e).__name__}: {e}]]"
+
+
+def _resolve(obj, settings, as_html, ctx):
     if isinstance(obj, str):
-        return render(obj, settings, as_html)
+        return render(obj, settings, as_html, ctx)
     if isinstance(obj, list):
-        return [_resolve(x, settings, as_html) for x in obj]
+        return [_resolve(x, settings, as_html, ctx) for x in obj]
     if isinstance(obj, dict):
-        # guide bodies and ui 'text' snippets are HTML; tooltips are plain text
-        return {k: _resolve(v, settings, as_html or k in ("body", "lede", "html")) for k, v in obj.items()}
+        out = {k: _resolve(v, settings, as_html or k in ("body", "lede", "html"), ctx) for k, v in obj.items()}
+        if out.get("format") == "markdown" and isinstance(out.get("body"), str):
+            out["body"] = _MD.render(out["body"])
+        return out
     return obj
 
 
 def help_payload(settings: dict, parts=("ui", "guide")) -> dict:
     """Resolved UI tooltips and/or user guide for the given (merged) settings."""
     c = content()
-    return {part: _resolve(c.get(part) or {}, settings, False) for part in parts}
+    ctx = context(settings)
+    out = {}
+    if "ui" in parts or "guide" in parts:
+        out["ui"] = _resolve(c.get("ui") or {}, settings, False, ctx)
+    if "guide" in parts:
+        kpi_tips = {label: v.get("tip", "") for label, v in (out["ui"].get("kpi") or {}).items()}
+        out["guide"] = _resolve(c.get("guide") or {}, settings, False, dict(ctx, kpi_tips=kpi_tips))
+    return {k: v for k, v in out.items() if k in parts}
 
 
 def anchors(guide: dict) -> set[str]:
