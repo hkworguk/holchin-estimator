@@ -41,6 +41,7 @@ const S = {
   asmFilter: asmNoFilter(), // status / category / impact are lists: any of the ticked values
   asmSort: { key: 'id', dir: 1 }, // register column sort: dir 1 ascending, -1 descending
   mxClosed: new Set(), // groups collapsed in the matrix
+  effortUnit: (() => { try { return localStorage.getItem('holchin-effort-unit') === 'h' ? 'h' : 'pm'; } catch (_) { return 'pm'; } })(),
   mxHideGroups: (() => { try { return !!localStorage.getItem('holchin-mx-hide-groups'); } catch (_) { return false; } })(),
 };
 
@@ -91,8 +92,26 @@ const METRICS = {
   schedule_months: { label: 'Schedule', unit: 'months', fmt: (x) => fmtN(x, 1) + ' mo', tick: (x) => fmtN(x, x < 10 ?
       1 : 0) },
   esloc: { label: 'Size', unit: 'ESLOC', fmt: (x) => fmtCompact(x) + ' ESLOC', tick: (x) => fmtCompact(x) },
-  effort_hours: { label: 'Hours', unit: 'h', fmt: (x) => fmtN(x) + ' h', tick: (x) => fmtCompact(x) },
+  effort_hours: { label: 'Effort', unit: 'hours', fmt: (x) => fmtN(x) + ' h', tick: (x) => fmtCompact(x) },
 };
+// Effort charts show person-months or hours (the PM / Hours toggle on their cards; remembered per browser).
+const effHours = () => S.effortUnit === 'h';
+const effF = () => effHours() ? (+S.settings.hours_per_pm || 152) : 1; // PM -> display unit
+const fmtEff = (v) => effHours() ? fmtN(v) + ' h' : fmtN(v, 1) + ' PM';  // v already in the display unit
+const unitToggle = () => `<span class="seg" title="Show effort in person-months or hours">` +
+  [['pm', 'PM'], ['h', 'Hours']].map(([k, l]) =>
+    `<button data-eunit="${k}" class="${S.effortUnit === k ? 'on' : ''}">${l}</button>`).join('') + '</span>';
+// The metric the three-point / distribution / S-curve charts draw. Effort in hours is the PM result scaled,
+// built on first use (the server sends only hour statistics, not the histogram and CDF).
+function chartMetric(r) {
+  if (S.metric !== 'effort_pm' || !effHours()) return S.metric;
+  const src = r.mc.effort_pm, f = effF();
+  if (!r.mc.effort_hours?.cdf || r.mc.effort_hours.f !== f) r.mc.effort_hours = { f,
+    stats: Object.fromEntries(Object.entries(src.stats).map(([k, v]) => [k, v * f])),
+    hist: { edges: src.hist.edges.map((v) => v * f), counts: src.hist.counts },
+    cdf: src.cdf.map(([v, p]) => [v * f, p]) };
+  return 'effort_hours';
+}
 
 // ======================================================================= tree index
 function rootNode() {
@@ -840,8 +859,10 @@ function renderResults() {
     z = r.mc.esloc.stats;
   const h = r.mc.effort_hours.stats;
   $('#kpis').innerHTML = [
-    kpi('Effort P50', METRICS.effort_pm.fmt(e.p50), `P10 ${fmtN(e.p10, 1)} · P90 ${fmtN(e.p90, 1)} PM`),
-    kpi('Effort P80', METRICS.effort_pm.fmt(e.p80), `${fmtN(h.p80)} hours`),
+    kpi('Effort P50', METRICS.effort_pm.fmt(e.p50), `P10 ${fmtN(e.p10, 1)} · P90 ${fmtN(e.p90, 1)} PM`,
+      METRICS.effort_hours.fmt(h.p50)),
+    kpi('Effort P80', METRICS.effort_pm.fmt(e.p80), `P10 ${fmtCompact(h.p10)} · P90 ${fmtCompact(h.p90)} h`,
+      METRICS.effort_hours.fmt(h.p80)),
     kpi('Cost P80', METRICS.cost.fmt(c.p80), `P50 ${METRICS.cost.fmt(c.p50)}`),
     kpi('Schedule P50', METRICS.schedule_months.fmt(s.p50), `P80 ${METRICS.schedule_months.fmt(s.p80)}`),
     kpi('Size (likely)', fmtN(r.points.likely.esloc) + ' ESLOC',
@@ -849,18 +870,19 @@ function renderResults() {
   ].join('') + actualKpi(r, n);
 
   const m = S.metric;
-  const seg =
+  const eu = m === 'effort_pm' ? unitToggle() : '';
+  const seg = eu +
     `<span class="seg">${Object.entries(METRICS).filter(([k]) => k !== 'effort_hours').map(([k, v]) => `<button data-metric="${k}" class="${k === m ? 'on' : ''}">${v.label}</button>`).join('')}</span>`;
   const cards = [];
   if (n.type === 'group') {
     cards.push(card('Contribution by child',
-      `${METRICS.effort_pm.label} P50 with P10–P90 range. Click a bar to open it.`, 'contrib', 'wide'));
+      `${METRICS.effort_pm.label} P50 with P10–P90 range. Click a bar to open it.`, 'contrib', 'wide', unitToggle()));
   }
   cards.push(card(`Three-point estimate — ${METRICS[m].label}`,
     'Deterministic low / most likely / PERT / high against the Monte Carlo spread.', 'three', 'wide', seg));
-  cards.push(card(`Distribution — ${METRICS[m].label}`, `${fmtN(S.iterations)} Monte Carlo runs.`, 'hist'));
+  cards.push(card(`Distribution — ${METRICS[m].label}`, `${fmtN(S.iterations)} Monte Carlo runs.`, 'hist', '', eu));
   cards.push(card(`Confidence (S-curve) — ${METRICS[m].label}`, 'Probability that the outcome is at or below a value.',
-    'scurve'));
+    'scurve', '', eu));
   if (r.size_basis !== 'effort' && r.activities && Object.keys(r.activities).length) {
     const tot = Object.values(r.activities).reduce((a, b) => a + b, 0);
     const totBase = Object.values(r.activities_base || {}).reduce((a, b) => a + b, 0);
@@ -868,8 +890,8 @@ function renderResults() {
     const floorNote = r.verification_floor?.binding ?
       ` Verification is set by the per-requirement floor (${fmtN(r.verification_floor.hours_per_requirement)} h per requirement).` : '';
     cards.push(card('Effort by activity (most likely)', (extra > 0.05 ?
-      `Where the effort goes. Standards add ${fmtN(extra, 1)} PM (+${(extra / (totBase || 1) * 100).toFixed(0)}%), mostly in verification and assurance.` :
-      'Where the effort goes, by lifecycle activity.') + floorNote, 'activities', 'wide'));
+      `Where the effort goes. Standards add ${fmtEff(extra * effF())} (+${(extra / (totBase || 1) * 100).toFixed(0)}%), mostly in verification and assurance.` :
+      'Where the effort goes, by lifecycle activity.') + floorNote, 'activities', 'wide', unitToggle()));
   }
   cards.push(card('Size composition (most likely)',
     'Equivalent SLOC from new code, adapted existing code, and Holchin growth.', 'comp'));
@@ -887,6 +909,9 @@ function renderResults() {
   box.innerHTML = cards.join('');
   $$('[data-metric]', box).forEach((b) => b.addEventListener('click', () => { S.metric = b.dataset.metric;
     renderResults(); }));
+  $$('[data-eunit]', box).forEach((b) => b.addEventListener('click', () => { S.effortUnit = b.dataset.eunit;
+    try { localStorage.setItem('holchin-effort-unit', S.effortUnit); } catch (_) { /* ignore */ }
+    renderResults(); }));
   drawCharts();
 }
 // Shown when the component (or components under a group) record an actual_effort_pm attribute.
@@ -898,13 +923,14 @@ function actualKpi(r, n) {
   const verdict = Math.abs(diff) < 0.5 ? 'matches actual' : `${diff > 0 ? '+' : ''}${diff.toFixed(0)}% ${diff > 0 ? 'over' : 'under'}`;
   const scope = n.type === 'group' ? ` (${a.count} of ${r.components})` : '';
   return kpi('Actual effort' + scope, METRICS.effort_pm.fmt(a.effort_pm),
-    `Most likely estimate ${fmtN(a.predicted_pm, 1)} PM · ${verdict}`);
+    `Most likely estimate ${fmtN(a.predicted_pm, 1)} PM · ${verdict}`,
+    METRICS.effort_hours.fmt(a.effort_pm * (+S.settings.hours_per_pm || 152)));
 }
-const kpi = (l, v, s) => {
+const kpi = (l, v, s, alt = '') => {
   const tip = (helpEntry('kpi', l.replace(/ \(.*\)$/, '')).tip) || helpEntry('kpi', l).tip;
   const star = HEADLINE_LABELS.has(l) ?
     `<span class="kpi-star" title="Marked with a star on the three-point chart">${starIcon(12)}</span>` : '';
-  return `<div class="kpi"><div class="lbl">${star}${esc(l)}${infoIcon(tip, l)}</div><div class="val">${esc(v)}</div><div class="sub">${esc(s)}</div></div>`;
+  return `<div class="kpi"><div class="lbl">${star}${esc(l)}${infoIcon(tip, l)}</div><div class="val">${esc(v)}${alt ? `<span class="alt">${esc(alt)}</span>` : ''}</div><div class="sub">${esc(s)}</div></div>`;
 };
 
 // Chart card with an (i) "how to read this" tip and a link to the guide section.
@@ -973,13 +999,14 @@ function drawCharts() {
   const n = getNode(S.primary) || rootNode();
   const r = S.results[n.id];
   if (!r) return;
+  const m = chartMetric(r);
   for (const el of $$('.chart[data-chart]')) {
     const w = Math.max(260, el.clientWidth);
     const k = el.dataset.chart;
     try {
-      if (k === 'hist') el.innerHTML = chartHist(r, S.metric, w);
-      else if (k === 'scurve') { el.innerHTML = chartSCurve(r, S.metric, w);
-        bindSCurve(el, r, S.metric); } else if (k === 'three') el.innerHTML = chartThree(r, S.metric, w);
+      if (k === 'hist') el.innerHTML = chartHist(r, m, w);
+      else if (k === 'scurve') { el.innerHTML = chartSCurve(r, m, w);
+        bindSCurve(el, r, m); } else if (k === 'three') el.innerHTML = chartThree(r, m, w);
       else if (k === 'comp') el.innerHTML = chartComposition(r, w);
       else if (k === 'contrib') { el.innerHTML = chartContrib(r, w);
         $$('[data-goto]', el).forEach((g) => g.addEventListener('click', () => select(g.dataset.goto))); } else if (
@@ -1136,6 +1163,7 @@ function bindSCurve(el, r, m) {
 // marks these with an orange star, and the matching tiles carry the same star.
 const HEADLINES = {
   effort_pm: [['Effort P50', 'p50'], ['Effort P80', 'p80']],
+  effort_hours: [['Effort P50', 'p50'], ['Effort P80', 'p80']],
   cost: [['Cost P80', 'p80']],
   schedule_months: [['Schedule P50', 'p50']],
   esloc: [['Size (likely)', 'likely']],
@@ -1254,7 +1282,9 @@ function chartComposition(r, W) {
 }
 
 function chartContrib(r, W) {
-  const kids = (r.children || []).slice().sort((a, b) => b.mean - a.mean);
+  const f = effF();
+  const kids = (r.children || []).slice().sort((a, b) => b.mean - a.mean)
+    .map((k) => ({ ...k, p10: k.p10 * f, p50: k.p50 * f, p90: k.p90 * f, likely: k.likely * f }));
   if (!kids.length)
   return '<div class="empty" style="padding:30px">This group is empty. Add components, or drag them here from the tree.</div>';
   const rowH = 28,
@@ -1272,17 +1302,17 @@ function chartContrib(r, W) {
     const cy = M.t + i * rowH + rowH / 2;
     const name = k.name.length > 30 ? k.name.slice(0, 29) + '…' : k.name;
     const icon = k.type === 'group' ? '▸ ' : '';
-    g += `<g class="clickable" data-goto="${esc(k.id)}" ${tipAttr(`<b>${esc(k.name)}</b><div class="tt-row"><span>P10</span><span>${fmtN(k.p10, 1)} PM</span></div><div class="tt-row"><span>P50</span><span>${fmtN(k.p50, 1)} PM</span></div><div class="tt-row"><span>P90</span><span>${fmtN(k.p90, 1)} PM</span></div><div class="tt-row"><span>Most likely</span><span>${fmtN(k.likely, 1)} PM</span></div><div class="tt-row"><span>Share of mean</span><span>${(k.mean / (r.mc.effort_pm.stats.mean || 1) * 100).toFixed(1)}%</span></div>`)}>
+    g += `<g class="clickable" data-goto="${esc(k.id)}" ${tipAttr(`<b>${esc(k.name)}</b><div class="tt-row"><span>P10</span><span>${fmtEff(k.p10)}</span></div><div class="tt-row"><span>P50</span><span>${fmtEff(k.p50)}</span></div><div class="tt-row"><span>P90</span><span>${fmtEff(k.p90)}</span></div><div class="tt-row"><span>Most likely</span><span>${fmtEff(k.likely)}</span></div><div class="tt-row"><span>Share of mean</span><span>${(k.mean / (r.mc.effort_pm.stats.mean || 1) * 100).toFixed(1)}%</span></div>`)}>
       <rect x="0" y="${cy - rowH / 2}" width="${W}" height="${rowH}" fill="transparent"/>
       <text x="${labelW - 10}" y="${cy + 4}" text-anchor="end" class="t-primary" style="font-weight:500">${icon}${esc(name)}</text>
       <path class="bar" d="${rightRoundedRect(x(0), cy - 7, Math.max(1, x(k.p50) - x(0)), 14, 4)}"/>
       <line x1="${x(k.p10)}" x2="${x(k.p90)}" y1="${cy}" y2="${cy}" stroke="var(--text-primary)" stroke-width="1.5"/>
       <line x1="${x(k.p10)}" x2="${x(k.p10)}" y1="${cy - 5}" y2="${cy + 5}" stroke="var(--text-primary)" stroke-width="1.5"/>
       <line x1="${x(k.p90)}" x2="${x(k.p90)}" y1="${cy - 5}" y2="${cy + 5}" stroke="var(--text-primary)" stroke-width="1.5"/>
-      <text x="${W - valW + 10}" y="${cy + 4}">${fmtN(k.p50, 1)} PM</text></g>`;
+      <text x="${W - valW + 10}" y="${cy + 4}">${fmtEff(k.p50)}</text></g>`;
   });
   return `<svg width="${W}" height="${H}" role="img" aria-label="Contribution by child">${g}</svg>
-    <div class="legend"><span><i style="background:var(--series-1)"></i>Effort P50 (PM)</span><span>├─┤ P10–P90</span></div>`;
+    <div class="legend"><span><i style="background:var(--series-1)"></i>Effort P50 (${effHours() ? 'hours' : 'PM'})</span><span>├─┤ P10–P90</span></div>`;
 }
 
 // Effort by lifecycle activity: with standards (solid) against the same work without them (lighter).
@@ -1291,10 +1321,11 @@ function chartActivities(r, W) {
   const names = [...new Set([...order, ...Object.keys(r.activities || {})])]
     .filter((k) => (r.activities[k] || 0) > 1e-9 || (r.activities_base?.[k] || 0) > 1e-9);
   if (!names.length) return '<div class="empty" style="padding:30px">No effort yet.</div>';
-  const withStd = names.map((k) => r.activities[k] || 0), base = names.map((k) => r.activities_base?.[k] || 0);
+  const f = effF();
+  const withStd = names.map((k) => (r.activities[k] || 0) * f), base = names.map((k) => (r.activities_base?.[k] || 0) * f);
   const tot = withStd.reduce((a, b) => a + b, 0);
   const twoSeries = withStd.some((v, i) => Math.abs(v - base[i]) > 1e-6);
-  const rowH = twoSeries ? 32 : 26, labelW = Math.min(190, W * 0.3), valW = 132;
+  const rowH = twoSeries ? 32 : 26, labelW = Math.min(190, W * 0.3), valW = effHours() ? 148 : 132, upX = valW - 60; // hours are wider: room for "123,456 h"
   const H = names.length * rowH + 24;
   const vmax = Math.max(...withStd, ...base) || 1;
   const x = scale(0, vmax * 1.04, labelW, W - valW);
@@ -1304,8 +1335,8 @@ function chartActivities(r, W) {
   names.forEach((k, i) => {
     const y0 = i * rowH, v = withStd[i], b = base[i];
     const up = b > 0 ? v / b : null;
-    const tip = `<b>${esc(k)}</b><div class="tt-row"><span>${twoSeries ? 'With standards' : 'Effort'}</span><span>${fmtN(v, 1)} PM</span></div>` +
-      (twoSeries ? `<div class="tt-row"><span>Without standards</span><span>${fmtN(b, 1)} PM</span></div>` +
+    const tip = `<b>${esc(k)}</b><div class="tt-row"><span>${twoSeries ? 'With standards' : 'Effort'}</span><span>${fmtEff(v)}</span></div>` +
+      (twoSeries ? `<div class="tt-row"><span>Without standards</span><span>${fmtEff(b)}</span></div>` +
         `<div class="tt-row"><span>Uplift</span><span>${up ? '×' + up.toFixed(2) : 'new'}</span></div>` : '') +
       `<div class="tt-row"><span>Share of total</span><span>${(v / (tot || 1) * 100).toFixed(1)}%</span></div>`;
     g += `<g ${tipAttr(tip)}><rect x="0" y="${y0}" width="${W}" height="${rowH}" fill="transparent"/>`;
@@ -1316,12 +1347,12 @@ function chartActivities(r, W) {
     } else {
       g += `<path d="${rightRoundedRect(x(0), y0 + 6, Math.max(0, x(v) - x(0)), 14, 4)}" fill="var(--series-1)"/>`;
     }
-    g += `<text x="${W - valW + 10}" y="${y0 + rowH / 2 + 4}" class="t-primary">${fmtN(v, 1)} PM</text>` +
-      `<text x="${W - valW + 72}" y="${y0 + rowH / 2 + 4}" class="t-muted">${twoSeries && up && up > 1.005 ? '×' + up.toFixed(2) : (v / (tot || 1) * 100).toFixed(0) + '%'}</text>`;
+    g += `<text x="${W - valW + 10}" y="${y0 + rowH / 2 + 4}" class="t-primary">${fmtEff(v)}</text>` +
+      `<text x="${W - valW + upX}" y="${y0 + rowH / 2 + 4}" class="t-muted">${twoSeries && up && up > 1.005 ? '×' + up.toFixed(2) : (v / (tot || 1) * 100).toFixed(0) + '%'}</text>`;
     g += '</g>';
   });
   return `<svg width="${W}" height="${H}" role="img" aria-label="Effort by activity">${g}</svg>` +
-    (twoSeries ? `<div class="legend"><span><i style="background:var(--series-1)"></i>With standards (PM)</span><span><i style="background:var(--series-1-mid)"></i>Without standards</span><span>×: uplift from standards</span></div>` : '');
+    (twoSeries ? `<div class="legend"><span><i style="background:var(--series-1)"></i>With standards (${effHours() ? 'hours' : 'PM'})</span><span><i style="background:var(--series-1-mid)"></i>Without standards</span><span>×: uplift from standards</span></div>` : '');
 }
 
 function chartBases(r, n, W) {

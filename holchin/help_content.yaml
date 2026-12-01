@@ -595,7 +595,7 @@ guide:
         - id: read-three-point
           title: Three-point estimate
           body: |
-            <p>A number line for the selected measure (switch between Effort, Cost, Schedule and Size with the buttons):</p>
+            <p>A number line for the selected measure (switch between Effort, Cost, Schedule and Size with the buttons; effort charts also have a <b>PM / Hours</b> toggle, converted at {{ setting.hours_per_pm }} hours per person-month and remembered by your browser):</p>
             <ul>
               <li><b>◆ Low / High:</b> the result with <i>every</i> input at its low (or high) value at once. These are extremes; all the
                 optimistic or all the pessimistic things rarely happen together.</li>
