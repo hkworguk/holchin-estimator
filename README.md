@@ -11,6 +11,19 @@ source ./activate.sh     # creates .venv and installs requirements.txt
 ./run.sh my_project.yaml --port 9000 --no-browser
 ```
 
+On Windows, use the PowerShell equivalents (they need Python 3.9+ from python.org, found via the
+`py` launcher; set `$env:PYTHON` to use another interpreter):
+
+```powershell
+. .\activate.ps1         # creates .venv and installs requirements.txt (dot-source to stay active)
+.\run.ps1                # launches with examples\sample.yaml
+.\run.ps1 my_project.yaml --port 9000 --no-browser
+```
+
+If PowerShell refuses to run scripts, allow local ones once with
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, or run
+`powershell -ExecutionPolicy Bypass -File .\run.ps1`.
+
 If your Python has no `venv` pip (Debian/Ubuntu without `python3-venv`), `activate.sh` installs
 the requirements into `.venv` with the system pip instead (`pip --python`, pip 22.3 or later).
 
